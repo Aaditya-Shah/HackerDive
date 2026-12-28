@@ -13,14 +13,14 @@ use windows::{
     },
     core::{HSTRING, Interface},
 };
-pub const ASSET: &str = "BUA-Dive-Setup.exe";
+pub const ASSET: &str = "Hacker-Dive-Setup.exe";
 
 pub fn installed_path() -> Result<PathBuf> {
     Ok(
         PathBuf::from(std::env::var_os("LOCALAPPDATA").context("Missing LocalAppData")?)
             .join("Programs")
-            .join("BUA Dive")
-            .join("buadive.exe"),
+            .join("Hacker Dive")
+            .join("hackerdive.exe"),
     )
 }
 
@@ -36,7 +36,14 @@ fn copy_app(source: &Path, target: &Path, shortcut: &Path) -> Result<()> {
     fs::copy(source, &temp).context("Could not copy the application into the installation directory")?;
     if let Err(err) = fs::rename(&temp, target) {
         let _ = fs::remove_file(&temp);
-        return Err(err).context("Close BUA Dive and try setup again");
+        return Err(err).context("Close Hacker Dive and try setup again");
+    }
+    // The built-in AI engine ships in an `engine` folder beside the app.
+    if let Some(src_dir) = source.parent() {
+        let engine = src_dir.join("engine");
+        if engine.is_dir() && src_dir != folder {
+            copy_dir(&engine, &folder.join("engine")).context("Could not copy the built-in AI engine")?;
+        }
     }
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().context("Could not initialize Windows shortcuts")?;
@@ -51,6 +58,20 @@ fn copy_app(source: &Path, target: &Path, shortcut: &Path) -> Result<()> {
         CoUninitialize();
         result.context("Could not save the Start menu shortcut")
     }
+}
+
+fn copy_dir(from: &Path, to: &Path) -> Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let dest = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir(&entry.path(), &dest)?;
+        } else {
+            fs::copy(entry.path(), &dest)?;
+        }
+    }
+    Ok(())
 }
 
 /// Explorer may give setup a private console that has already been detached.
@@ -70,7 +91,7 @@ pub fn launch_app(target: &Path) -> Result<()> {
 pub fn setup(source: &Path, launch: bool) -> Result<()> {
     let target = installed_path()?;
     let shortcut = PathBuf::from(std::env::var_os("APPDATA").context("Missing AppData")?)
-        .join(r"Microsoft\Windows\Start Menu\Programs\BUA Dive.lnk");
+        .join(r"Microsoft\Windows\Start Menu\Programs\Hacker Dive.lnk");
     copy_app(source, &target, &shortcut)?;
     if launch {
         launch_app(&target)?;
@@ -90,7 +111,7 @@ pub fn report_error(error: &anyhow::Error) {
         MessageBoxW(
             None,
             &HSTRING::from(format!("{error:#}")),
-            windows::core::w!("BUA Dive setup"),
+            windows::core::w!("Hacker Dive setup"),
             MB_ICONERROR,
         );
     }
@@ -101,8 +122,8 @@ fn install_and_replace_in_isolated_profile() -> Result<()> {
     let folder = std::env::temp_dir().join(format!("bua-package-{}", std::process::id()));
     fs::create_dir(&folder)?;
     let source = folder.join(ASSET);
-    let target = folder.join("app").join("buadive.exe");
-    let link = folder.join("Start Menu").join("BUA Dive.lnk");
+    let target = folder.join("app").join("hackerdive.exe");
+    let link = folder.join("Start Menu").join("Hacker Dive.lnk");
     for data in [b"old", b"new"] {
         fs::write(&source, data)?;
         copy_app(&source, &target, &link)?;

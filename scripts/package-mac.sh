@@ -1,19 +1,19 @@
 #!/bin/sh
-# Build BUA Dive.app, the zip used by the updater and a disk image.
+# Build Hacker Dive.app, the zip used by the updater and a disk image.
 # SIGN_IDENTITY="Developer ID Application: …" signs for distribution. NOTARY_PROFILE names a
 # `notarytool store-credentials` profile. Without them the app is signed for this Mac only.
 set -eu
 cd "$(dirname "$0")/.."
 [ "$(uname -m)" = arm64 ] || { echo "Build on an Apple Silicon Mac" >&2; exit 1; }
 
-cargo build --locked --release -p buadive-app --bin buadive
+cargo build --locked --release -p buadive-app --bin hackerdive
 release="${CARGO_TARGET_DIR:-target}/release"
-version=$("$release/buadive" --version | cut -d' ' -f2)
+version=$("$release/hackerdive" --version | cut -d' ' -f2)
 stage="$release/macos"
-app="$stage/BUA Dive.app"
+app="$stage/Hacker Dive.app"
 rm -rf "$stage"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$stage/icon.iconset"
-cp "$release/buadive" "$app/Contents/MacOS/buadive"
+cp "$release/hackerdive" "$app/Contents/MacOS/buadive"
 
 for size in 16 32 128 256 512; do
     sips -z $size $size assets/logo.png --out "$stage/icon.iconset/icon_${size}x${size}.png" >/dev/null
@@ -33,8 +33,8 @@ else
 fi
 codesign --verify --strict "$app"
 
-zip="$release/BUA-Dive-macOS-arm64.zip"
-dmg="$release/BUA-Dive-macOS-arm64.dmg"
+zip="$release/Hacker-Dive-macOS-arm64.zip"
+dmg="$release/Hacker-Dive-macOS-arm64.dmg"
 rm -f "$zip" "$dmg"
 if [ -n "${NOTARY_PROFILE:-}" ]; then
     ditto -c -k --keepParent "$app" "$stage/notarize.zip"
@@ -43,7 +43,7 @@ if [ -n "${NOTARY_PROFILE:-}" ]; then
 fi
 ditto -c -k --keepParent "$app" "$zip"
 mkdir "$stage/dmg"
-ditto "$app" "$stage/dmg/BUA Dive.app"
+ditto "$app" "$stage/dmg/Hacker Dive.app"
 ln -s /Applications "$stage/dmg/Applications"
-hdiutil create -quiet -volname "BUA Dive" -srcfolder "$stage/dmg" -format UDZO "$dmg"
+hdiutil create -quiet -volname "Hacker Dive" -srcfolder "$stage/dmg" -format UDZO "$dmg"
 shasum -a 256 "$zip" "$dmg"

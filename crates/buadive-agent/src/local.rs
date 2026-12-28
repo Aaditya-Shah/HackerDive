@@ -163,7 +163,7 @@ fn is_self_app_alias(name: &str) -> bool {
         .chars()
         .filter(|c| c.is_ascii_alphanumeric())
         .collect();
-    matches!(compact.as_str(), "buadive" | "buadiveexe" | "buadivecomputer")
+    matches!(compact.as_str(), "hackerdive" | "hackerdiveexe" | "hackerdivecomputer")
 }
 
 /// Instant target-return / tab-switch resolver for `"go back to whatsapp"`, `"return to youtube"`,
@@ -245,7 +245,7 @@ fn switch_target_action(
         }
     }
 
-    // Skip generic pronouns, STT mishearings like "our screen", and self ("BUA Dive")
+    // Skip generic pronouns, STT mishearings like "our screen", and self ("Hacker Dive")
     if target.len() < 2
         || is_self_app_alias(target)
         || matches!(
@@ -1269,14 +1269,14 @@ mod tests {
         assert_eq!(wa_multi.args["target"], "whatsapp");
         assert!(wa_multi.has_trailing_clause);
 
-        // Returning to desktop app or browser works too, and NEVER targets BUA Dive itself!
+        // Returning to desktop app or browser works too, and NEVER targets Hacker Dive itself!
         let paint = early_launch(&final_ev("Switch back to Paint"), None).unwrap();
         assert_eq!(paint.tool, "switch_tab");
         assert_eq!(paint.args["fallback_app"], "paint");
         let br = early_launch(&final_ev("Go back to my browser"), None).unwrap();
         assert_eq!(br.tool, "window_control");
         assert_eq!(br.args["title"], "browser");
-        assert!(early_launch(&final_ev("Go back to BUA Dive"), None).is_none());
+        assert!(early_launch(&final_ev("Go back to Hacker Dive"), None).is_none());
 
         // Demo-grade generalized mid-sentence launches:
         let lofi = early_launch(&final_ev("Open lofi music in YouTube"), None).unwrap();

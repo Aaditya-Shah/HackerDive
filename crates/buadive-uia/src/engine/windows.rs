@@ -946,7 +946,7 @@ pub fn window_info_from_hwnd(hwnd: HWND, is_foreground: bool) -> WindowInfo {
         return WindowInfo::default();
     }
     unsafe {
-        // Non-blocking SMTO_ABORTIFHUNG WM_GETTEXT so a busy/hung window can NEVER hang BUADive!
+        // Non-blocking SMTO_ABORTIFHUNG WM_GETTEXT so a busy/hung window can NEVER hang HackerDive!
         let mut title_buf = [0u16; 256];
         let mut copied: usize = 0;
         let ok = SendMessageTimeoutW(

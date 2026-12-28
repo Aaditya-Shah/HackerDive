@@ -75,6 +75,7 @@ pub fn command_for_provider(kind: &ProviderKind) -> &'static str {
         ProviderKind::OpenAiByok => "http",
         ProviderKind::AnthropicByok => "http",
         ProviderKind::GeminiByok => "http",
+        ProviderKind::Local => "hd-engine",
     }
 }
 
@@ -91,6 +92,7 @@ pub fn login_command_for_provider(kind: &ProviderKind) -> &'static str {
         ProviderKind::OpenAiByok => "Set OpenAI API key in Settings",
         ProviderKind::AnthropicByok => "Set Anthropic API key in Settings",
         ProviderKind::GeminiByok => "Set Gemini API key in Settings",
+        ProviderKind::Local => "Download a model in Models",
     }
 }
 
@@ -107,7 +109,32 @@ pub fn protocol_for_provider(kind: &ProviderKind) -> &'static str {
         ProviderKind::OpenAiByok | ProviderKind::AnthropicByok | ProviderKind::GeminiByok => {
             "byok-http-sse"
         }
+        ProviderKind::Local => "built-in llama.cpp (OpenAI-compatible, 127.0.0.1)",
     }
+}
+
+/// Models downloaded for the built-in engine, newest first. "auto" uses the newest one.
+pub fn local_models() -> Vec<ModelInfo> {
+    let effort = || vec!["low".to_string(), "medium".to_string()];
+    let mut out = vec![ModelInfo {
+        id: "auto".into(),
+        name: "Newest downloaded".into(),
+        description: "Uses the model you downloaded last".into(),
+        supported_efforts: effort(),
+    }];
+    for m in hackerdive_local::hub().installed() {
+        out.push(ModelInfo {
+            id: m.key.clone(),
+            name: m.display(),
+            description: format!(
+                "{}{}",
+                hackerdive_local::fmt_bytes(m.size),
+                if m.vision() { ", sees the screen" } else { ", text only" }
+            ),
+            supported_efforts: effort(),
+        });
+    }
+    out
 }
 
 pub fn fallback_models(kind: &ProviderKind) -> Vec<ModelInfo> {
@@ -116,6 +143,7 @@ pub fn fallback_models(kind: &ProviderKind) -> Vec<ModelInfo> {
     let effort_none = || Vec::<String>::new();
 
     match kind {
+        ProviderKind::Local => local_models(),
         ProviderKind::Antigravity => vec![
             ModelInfo { id: "gemini-helium".into(), name: "Gemini Helium".into(), description: "Fast default".into(), supported_efforts: effort_4() },
             ModelInfo { id: "gemini-4-neon".into(), name: "Gemini Neon".into(), description: "Balanced reasoning".into(), supported_efforts: effort_4() },
@@ -387,6 +415,28 @@ pub async fn discover_provider(kind: ProviderKind, live_discover: bool) -> Provi
 }
 
 async fn discover_account(kind: ProviderKind, live_discover: bool, id: Option<uuid::Uuid>) -> ProviderStatus {
+    if kind.is_local() {
+        let models = local_models();
+        let engine = hackerdive_local::engine::engine_path();
+        return ProviderStatus {
+            id: kind.id().to_string(),
+            label: kind.display_name().to_string(),
+            short_label: kind.short_name().to_string(),
+            command: "hd-engine".into(),
+            executable_path: engine.as_ref().map(|p| p.to_string_lossy().to_string()),
+            installed: engine.is_some(),
+            signed_in: Some(models.len() > 1),
+            account_email: None,
+            login_command: login_command_for_provider(&kind).to_string(),
+            protocol: protocol_for_provider(&kind).to_string(),
+            supports_effort: true,
+            effort_levels: vec!["low".into(), "medium".into()],
+            supports_vision: true,
+            models,
+            source: "on this PC".into(),
+            kind,
+        };
+    }
     let command = command_for_provider(&kind);
     let exe = resolve_executable(command);
     let installed = kind.is_byok() || exe.is_some();
@@ -490,7 +540,7 @@ async fn probe_acp_models(kind: &ProviderKind, exe: &Path, id: Option<uuid::Uuid
         send_rpc(&mut stdin, 1, "initialize", json!({
             "protocolVersion": 1,
             "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false } },
-            "clientInfo": { "name": "BUADive-Computer", "title": "BUADive-Computer", "version": "0.1.0" }
+            "clientInfo": { "name": "HackerDive", "title": "HackerDive", "version": "0.1.0" }
         })).await?;
         let _ = read_rpc_response(&mut lines, 1).await?;
 
@@ -519,7 +569,7 @@ async fn probe_acp_models(kind: &ProviderKind, exe: &Path, id: Option<uuid::Uuid
 /// Parses ACP `session/new` into clean base model families (e.g. `gemini-helium` -> `"Gemini Helium"`)
 /// paired with their exact supported reasoning effort levels (no duplicate `-low`/`-high` model entries!).
 /// Reads the user's configured / favorite / recently-used OpenCode models from
-/// `~/.config/opencode/opencode.json` and `~/.local/state/opencode/model.json` so BUA Dive
+/// `~/.config/opencode/opencode.json` and `~/.local/state/opencode/model.json` so Hacker Dive
 /// starts on the same model the user actually uses in OpenCode instead of anonymous free-tier
 /// defaults that hit `provider.free-limit`.
 pub fn read_opencode_preferred_models() -> Vec<String> {
@@ -745,7 +795,7 @@ async fn probe_codex_models(exe: &Path, id: Option<uuid::Uuid>) -> Result<Option
     let mut lines = BufReader::new(stdout).lines();
 
     let res = tokio::time::timeout(Duration::from_secs(10), async {
-        let init_line = json!({"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "buadive", "version": "0.1.0"}}});
+        let init_line = json!({"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "hackerdive", "version": "0.1.0"}}});
         stdin.write_all(format!("{}\n", init_line).as_bytes()).await?;
         stdin.flush().await?;
         let _ = read_rpc_response(&mut lines, 1).await?;

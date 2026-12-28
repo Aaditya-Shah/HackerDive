@@ -1,0 +1,984 @@
+//! The Models page: pick, download, run and delete open models from Hugging Face.
+
+use crate::theme::*;
+use buadive_core::LocalConfig;
+use hackerdive_local::catalog::{self, Pick};
+use hackerdive_local::engine::EngineState;
+use hackerdive_local::fit::{self, FitLevel};
+use hackerdive_local::gguf_name::quant_note;
+use hackerdive_local::hardware::Hardware;
+use hackerdive_local::hf::{RepoFiles, SearchHit};
+use hackerdive_local::library::{DownloadJob, InstalledModel, JobState};
+use hackerdive_local::{fmt_bytes, fmt_eta};
+use rune::{col, el, row, text, Color, El, ScrollSpec, TextEdit};
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit, SegmentedControl, Switch, TextInput};
+
+/// Page state kept by the window.
+pub struct ModelsUi {
+    pub query: TextEdit,
+    pub gguf_only: bool,
+    pub searching: bool,
+    pub results: Option<Vec<SearchHit>>,
+    pub search_error: Option<String>,
+    pub open_repo: Option<String>,
+    pub repo_loading: bool,
+    pub repo_files: Option<RepoFiles>,
+    pub repo_error: Option<String>,
+    pub import_path: TextEdit,
+    pub token_edit: TextEdit,
+    pub confirm_delete: Option<String>,
+    pub note: Option<(bool, String)>,
+}
+
+impl Default for ModelsUi {
+    fn default() -> Self {
+        Self {
+            query: TextEdit::new(""),
+            gguf_only: true,
+            searching: false,
+            results: None,
+            search_error: None,
+            open_repo: None,
+            repo_loading: false,
+            repo_files: None,
+            repo_error: None,
+            import_path: TextEdit::new(""),
+            token_edit: TextEdit::new(""),
+            confirm_delete: None,
+            note: None,
+        }
+    }
+}
+
+/// What the page shows about this computer, its models and the engine.
+#[derive(Clone)]
+pub struct HubView {
+    pub hardware: Hardware,
+    pub installed: Vec<InstalledModel>,
+    pub jobs: Vec<DownloadJob>,
+    pub engine: EngineState,
+    pub engine_present: bool,
+    pub models_dir: String,
+    pub disk_used: u64,
+}
+
+impl HubView {
+    pub fn live() -> Self {
+        let hub = hackerdive_local::hub();
+        Self {
+            hardware: hub.hardware(),
+            installed: hub.installed(),
+            jobs: hub.jobs(),
+            engine: hub.engine.state(),
+            engine_present: hackerdive_local::engine::engine_path().is_some(),
+            models_dir: hub.library.root().display().to_string(),
+            disk_used: hub.library.total_size(),
+        }
+    }
+}
+
+/// The window that hosts the page supplies state and does the work.
+pub trait ModelsHost: 'static {
+    fn ui(&self) -> &ModelsUi;
+    fn ui_mut(&mut self) -> &mut ModelsUi;
+    fn hub_view(&self) -> HubView;
+    fn local(&self) -> &LocalConfig;
+    fn local_mut(&mut self) -> &mut LocalConfig;
+    /// Saves settings after `local_mut` changes.
+    fn save_local(&mut self);
+    /// The built-in model in use, if the built-in provider is selected.
+    fn active_local_model(&self) -> Option<String>;
+    fn use_model(&mut self, key: &str);
+    fn run_search(&mut self);
+    fn open_repo(&mut self, repo: String);
+    fn download(&mut self, repo: String, quant: String);
+    fn cancel_download(&mut self, key: String);
+    fn clear_downloads(&mut self);
+    fn delete_model(&mut self, key: String);
+    fn load_model(&mut self);
+    fn unload_model(&mut self);
+    fn import_model(&mut self);
+}
+
+pub fn page<S: ModelsHost>(s: &S, k: &Kit) -> El {
+    let hv = s.hub_view();
+    let ui = s.ui();
+    let mut body = col().w_full().max_w(990.0).gap(14.0).px(24.0).py(20.0);
+    body = body.child(header(&hv));
+    if let Some((ok, msg)) = &ui.note {
+        body = body.child(note(*ok, msg));
+    }
+    if !hv.engine_present {
+        body = body.child(note(false, "The built-in engine wasn't found next to the app. Reinstall Hacker Dive to run models on this PC."));
+    }
+    body = body.child(active_card(s, &hv, k));
+    let active_jobs: Vec<&DownloadJob> = hv.jobs.iter().collect();
+    if !active_jobs.is_empty() {
+        body = body.child(downloads_card(s, &active_jobs, k));
+    }
+    body = body.child(installed_card(s, &hv, k));
+    body = body.child(discover_card(s, &hv, k));
+    body = body.child(settings_card(s, k));
+    col()
+        .w_full()
+        .grow(1.0)
+        .shrink()
+        .min_h(0.0)
+        .items_center()
+        .child(body)
+        .scroll(ScrollSpec::default())
+}
+
+fn header(hv: &HubView) -> El {
+    row()
+        .w_full()
+        .items_center()
+        .justify_between()
+        .gap(16.0)
+        .child(
+            col()
+                .gap(3.0)
+                .shrink()
+                .min_w(0.0)
+                .child(text("Models").font(inter(19.0, 650.0).lh(24.0)).color(text_primary()))
+                .child(
+                    text("Run open AI models on this computer. No account, no API key, no internet once downloaded.")
+                        .font(inter(12.5, 400.0).lh(17.0))
+                        .color(text_muted())
+                        .wrap(),
+                ),
+        )
+        .child(
+            row()
+                .px(10.0)
+                .py(6.0)
+                .gap(7.0)
+                .radius(8.0)
+                .items_center()
+                .fill(bg_elevated())
+                .border(1.0, border_subtle())
+                .child(dot(if hv.hardware.best_vram() > 0 { accent() } else { info() }))
+                .child(small(hv.hardware.summary(), text_muted()).truncate().max_w(380.0)),
+        )
+}
+
+fn note(ok: bool, msg: &str) -> El {
+    let c = if ok { accent() } else { warn() };
+    row()
+        .w_full()
+        .px(12.0)
+        .py(9.0)
+        .gap(8.0)
+        .radius(9.0)
+        .items_center()
+        .fill(c.alpha(0.08))
+        .border(1.0, c.alpha(0.3))
+        .child(dot(c))
+        .child(small(msg.to_string(), text_primary()).wrap().grow(1.0).shrink().min_w(0.0))
+}
+
+fn engine_badge(state: &EngineState) -> El {
+    match state {
+        EngineState::Stopped => pill("Idle", text_dim()),
+        EngineState::Starting { .. } => pill("Loading", warn()),
+        EngineState::Ready { .. } => pill("Ready", accent()),
+        EngineState::Failed { .. } => pill("Error", danger()),
+    }
+}
+
+fn active_card<S: ModelsHost>(s: &S, hv: &HubView, k: &Kit) -> El {
+    let active = s.active_local_model();
+    let using_builtin = active.is_some();
+    let key = active.clone().unwrap_or_default();
+    let model = if key.is_empty() || key == "auto" { hv.installed.first() } else { hv.installed.iter().find(|m| m.key == key) };
+    let mut content = col().w_full().gap(12.0);
+    let title_line = match model {
+        Some(m) => format!("{}  ·  {}", m.display(), fmt_bytes(m.size)),
+        None if hv.installed.is_empty() => "No model downloaded yet".to_string(),
+        None => "Pick a model below".to_string(),
+    };
+    let detail = match (model, &hv.engine) {
+        (_, EngineState::Failed { message, .. }) => message.clone(),
+        (Some(m), EngineState::Ready { .. }) => format!(
+            "Loaded and answering on this PC. {}",
+            if m.vision() { "It can see screenshots." } else { "Text only: it reads the app's control list." }
+        ),
+        (Some(_), EngineState::Starting { .. }) => "Loading into memory. Big models take a minute the first time.".into(),
+        (Some(m), _) => format!(
+            "Loads automatically when you start a task. {}",
+            if m.vision() { "It can see screenshots." } else { "Text only: it reads the app's control list." }
+        ),
+        (None, _) => "Download one below. Hacker Dive suggests a size that fits this computer.".into(),
+    };
+    content = content.child(
+        row()
+            .w_full()
+            .items_center()
+            .gap(12.0)
+            .child(
+                col()
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(0.0)
+                    .gap(3.0)
+                    .child(
+                        row()
+                            .gap(8.0)
+                            .items_center()
+                            .child(text(title_line).font(inter(14.0, 600.0).lh(18.0)).color(text_primary()).truncate())
+                            .child(engine_badge(&hv.engine)),
+                    )
+                    .child(small(detail, text_dim()).wrap()),
+            )
+            .child(match (&hv.engine, model.is_some()) {
+                (EngineState::Ready { .. }, _) | (EngineState::Starting { .. }, _) => Button::new("Unload")
+                    .variant(ButtonVariant::Neutral)
+                    .control_size(ControlSize::Regular)
+                    .on_press(|s: &mut S| s.unload_model())
+                    .build(k)
+                    .key("hd-unload"),
+                (_, true) => Button::new("Load now")
+                    .variant(ButtonVariant::Contrast)
+                    .control_size(ControlSize::Regular)
+                    .on_press(|s: &mut S| s.load_model())
+                    .build(k)
+                    .key("hd-load"),
+                _ => el(),
+            }),
+    );
+    content = content.child(
+        row()
+            .w_full()
+            .py(2.0)
+            .items_center()
+            .justify_between()
+            .gap(12.0)
+            .child(
+                col()
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(0.0)
+                    .gap(2.0)
+                    .child(text("Use the built-in model for tasks").font(inter(13.0, 500.0).lh(16.0)).color(text_primary()))
+                    .child(small("Off means your selected provider in Settings answers instead.", text_dim())),
+            )
+            .child(
+                Switch::new(using_builtin)
+                    .key("hd-use-builtin")
+                    .label("Use the built-in model for tasks")
+                    .hide_label()
+                    .track_on_color(accent())
+                    .on_toggle(|s: &mut S| {
+                        if s.active_local_model().is_some() {
+                            s.use_model("");
+                        } else {
+                            s.use_model("auto");
+                        }
+                    })
+                    .build(k),
+            ),
+    );
+    card("Active model", None, content)
+}
+
+fn downloads_card<S: ModelsHost>(_s: &S, jobs: &[&DownloadJob], k: &Kit) -> El {
+    let mut list = col().w_full().gap(10.0);
+    let any_finished = jobs.iter().any(|j| !j.active());
+    for j in jobs {
+        let key = j.key.clone();
+        let (status, color) = match &j.state {
+            JobState::Queued => ("Waiting…".to_string(), text_dim()),
+            JobState::Downloading => (
+                format!(
+                    "{} of {}{}{}",
+                    fmt_bytes(j.done_bytes),
+                    fmt_bytes(j.total_bytes),
+                    if j.speed > 0 { format!(" · {}/s", fmt_bytes(j.speed)) } else { String::new() },
+                    j.eta_secs().map(|e| format!(" · {}", fmt_eta(e))).unwrap_or_default()
+                ),
+                text_muted(),
+            ),
+            JobState::Verifying => ("Checking the file's SHA-256 fingerprint…".to_string(), info()),
+            JobState::Done => ("Downloaded and checked. Ready to use.".to_string(), accent()),
+            JobState::Failed(m) => (m.clone(), danger()),
+            JobState::Cancelled => ("Cancelled. Start it again to resume where it stopped.".to_string(), text_dim()),
+        };
+        let mut r = col()
+            .w_full()
+            .gap(7.0)
+            .px(12.0)
+            .py(10.0)
+            .radius(9.0)
+            .fill(bg_code())
+            .border(1.0, border_subtle())
+            .child(
+                row()
+                    .w_full()
+                    .items_center()
+                    .gap(10.0)
+                    .child(
+                        text(format!("{}  ·  {}", short_repo(&j.repo), j.quant))
+                            .font(inter(12.5, 600.0).lh(16.0))
+                            .color(text_primary())
+                            .truncate()
+                            .grow(1.0)
+                            .shrink()
+                            .min_w(0.0),
+                    )
+                    .child(if j.active() {
+                        let k2 = key.clone();
+                        Button::new("Cancel")
+                            .variant(ButtonVariant::Ghost)
+                            .control_size(ControlSize::Small)
+                            .on_press(move |s: &mut S| s.cancel_download(k2.clone()))
+                            .build(k)
+                            .key(format!("hd-cancel-{key}"))
+                    } else if matches!(j.state, JobState::Failed(_) | JobState::Cancelled) {
+                        let (repo, quant) = (j.repo.clone(), j.quant.clone());
+                        Button::new("Retry")
+                            .variant(ButtonVariant::Neutral)
+                            .control_size(ControlSize::Small)
+                            .on_press(move |s: &mut S| s.download(repo.clone(), quant.clone()))
+                            .build(k)
+                            .key(format!("hd-retry-{key}"))
+                    } else {
+                        el()
+                    }),
+            );
+        if j.active() {
+            r = r.child(progress(j.fraction(), if matches!(j.state, JobState::Verifying) { info() } else { accent() }));
+        }
+        r = r.child(small(status, color).wrap());
+        list = list.child(r);
+    }
+    let mut c = col().w_full().gap(10.0).child(list);
+    if any_finished {
+        c = c.child(
+            row().child(
+                Button::new("Clear finished")
+                    .variant(ButtonVariant::GhostMuted)
+                    .control_size(ControlSize::Small)
+                    .on_press(|s: &mut S| s.clear_downloads())
+                    .build(k)
+                    .key("hd-clear-dl"),
+            ),
+        );
+    }
+    card("Downloads", Some("Downloads resume if the connection drops. Every file is checked against Hugging Face's SHA-256 fingerprint."), c)
+}
+
+fn installed_card<S: ModelsHost>(s: &S, hv: &HubView, k: &Kit) -> El {
+    let active = s.active_local_model();
+    let resolved_active = match active.as_deref() {
+        Some("auto") | Some("") => hv.installed.first().map(|m| m.key.clone()),
+        Some(k) => Some(k.to_string()),
+        None => None,
+    };
+    let mut list = col().w_full().gap(8.0);
+    if hv.installed.is_empty() {
+        list = list.child(small("Nothing here yet. Pick a model under Get models.", text_dim()));
+    }
+    for m in &hv.installed {
+        let is_active = resolved_active.as_deref() == Some(m.key.as_str());
+        let fitness = fit::estimate(&hv.hardware, m.size, 0, m.params_b);
+        let key = m.key.clone();
+        let confirming = s.ui().confirm_delete.as_deref() == Some(m.key.as_str());
+        let mut badges = row().gap(6.0).items_center();
+        badges = badges.child(pill(if m.vision() { "Sees screen" } else { "Text only" }, if m.vision() { info() } else { text_muted() }));
+        if m.external {
+            badges = badges.child(pill("Imported", text_muted()));
+        }
+        badges = badges.child(small(format!("{} · {}", fmt_bytes(m.size), fitness.label), text_dim()));
+        let actions = row()
+            .gap(6.0)
+            .items_center()
+            .child(if is_active {
+                pill("In use", accent())
+            } else {
+                let k2 = key.clone();
+                Button::new("Use")
+                    .variant(ButtonVariant::Neutral)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |s: &mut S| s.use_model(&k2))
+                    .build(k)
+                    .key(format!("hd-use-{key}"))
+            })
+            .child(if confirming {
+                let k2 = key.clone();
+                row()
+                    .gap(6.0)
+                    .child(
+                        Button::new(if m.external { "Forget it" } else { "Delete files" })
+                            .variant(ButtonVariant::Danger)
+                            .control_size(ControlSize::Small)
+                            .on_press(move |s: &mut S| s.delete_model(k2.clone()))
+                            .build(k)
+                            .key(format!("hd-del-yes-{key}")),
+                    )
+                    .child(
+                        Button::new("Keep")
+                            .variant(ButtonVariant::Ghost)
+                            .control_size(ControlSize::Small)
+                            .on_press(|s: &mut S| s.ui_mut().confirm_delete = None)
+                            .build(k)
+                            .key(format!("hd-del-no-{key}")),
+                    )
+            } else {
+                let k2 = key.clone();
+                Button::new("Delete")
+                    .variant(ButtonVariant::GhostMuted)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |s: &mut S| s.ui_mut().confirm_delete = Some(k2.clone()))
+                    .build(k)
+                    .key(format!("hd-del-{key}"))
+            });
+        list = list.child(
+            row()
+                .w_full()
+                .px(12.0)
+                .py(10.0)
+                .gap(12.0)
+                .radius(9.0)
+                .items_center()
+                .fill(if is_active { accent().alpha(0.06) } else { bg_code() })
+                .border(1.0, if is_active { accent().alpha(0.4) } else { border_subtle() })
+                .child(
+                    col()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .gap(5.0)
+                        .child(text(m.display()).font(inter(13.0, 600.0).lh(16.0)).color(text_primary()).truncate())
+                        .child(badges),
+                )
+                .child(actions),
+        );
+    }
+    let sub = format!(
+        "{} on disk in {}",
+        fmt_bytes(hv.disk_used),
+        hv.models_dir
+    );
+    let mut c = col().w_full().gap(12.0).child(list);
+    c = c.child(
+        row()
+            .w_full()
+            .gap(8.0)
+            .items_center()
+            .child(
+                TextInput::new(&s.ui().import_path)
+                    .width(None)
+                    .placeholder("Already have a .gguf? Paste its full path to add it without copying")
+                    .on_edit(|s: &mut S| &mut s.ui_mut().import_path)
+                    .on_submit(|s: &mut S, _| s.import_model())
+                    .build(k)
+                    .label("Import a GGUF file")
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(0.0),
+            )
+            .child(
+                Button::new("Add file")
+                    .variant(ButtonVariant::Neutral)
+                    .control_size(ControlSize::Regular)
+                    .on_press(|s: &mut S| s.import_model())
+                    .build(k)
+                    .key("hd-import"),
+            ),
+    );
+    card("On this PC", Some(&sub), c)
+}
+
+fn short_repo(repo: &str) -> String {
+    repo.to_string()
+}
+
+fn fit_color(level: FitLevel) -> Color {
+    match level {
+        FitLevel::Gpu => accent(),
+        FitLevel::Mixed => accent(),
+        FitLevel::Cpu => info(),
+        FitLevel::Tight => warn(),
+        FitLevel::TooBig => danger(),
+    }
+}
+
+/// Quick guess for a repo before its files are listed: a Q4_K_M build is about 0.6 GB per billion parameters.
+fn rough_fit(hw: &Hardware, params_b: Option<f32>, vision: bool) -> Option<fit::FitEstimate> {
+    let p = params_b?;
+    let weights = (p as f64 * 0.6 * 1024.0 * 1024.0 * 1024.0) as u64;
+    let mm = if vision { 700u64 << 20 } else { 0 };
+    Some(fit::estimate(hw, weights, mm, Some(p)))
+}
+
+fn discover_card<S: ModelsHost>(s: &S, hv: &HubView, k: &Kit) -> El {
+    let ui = s.ui();
+    let mut c = col().w_full().gap(12.0);
+    c = c.child(
+        row()
+            .w_full()
+            .gap(8.0)
+            .items_center()
+            .child(
+                TextInput::new(&ui.query)
+                    .width(None)
+                    .placeholder("Search Hugging Face, e.g. qwen vl, gemma, llama 3, or paste a model link")
+                    .on_edit(|s: &mut S| &mut s.ui_mut().query)
+                    .on_submit(|s: &mut S, _| s.run_search())
+                    .build(k)
+                    .label("Search models")
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(0.0),
+            )
+            .child(
+                Button::new(if ui.searching { "Searching…" } else { "Search" })
+                    .disabled(ui.searching)
+                    .variant(ButtonVariant::Contrast)
+                    .control_size(ControlSize::Regular)
+                    .on_press(|s: &mut S| s.run_search())
+                    .build(k)
+                    .key("hd-search"),
+            ),
+    );
+    c = c.child(
+        row()
+            .gap(10.0)
+            .items_center()
+            .child(
+                Switch::new(ui.gguf_only)
+                    .key("hd-gguf-only")
+                    .label("Ready-to-run (GGUF) only")
+                    .hide_label()
+                    .track_on_color(accent())
+                    .on_toggle(|s: &mut S| {
+                        let v = !s.ui().gguf_only;
+                        s.ui_mut().gguf_only = v;
+                        if s.ui().results.is_some() {
+                            s.run_search();
+                        }
+                    })
+                    .build(k),
+            )
+            .child(small("Ready-to-run (GGUF) only", text_muted()))
+            .child(small("· Hacker Dive runs GGUF files. Other formats show a link to a GGUF version.", text_dim())),
+    );
+    if let Some(err) = &ui.search_error {
+        c = c.child(small(err.clone(), danger()).wrap());
+    }
+
+    // Detail panel for the opened repo comes first, so clicking a result shows it right under the search.
+    if let Some(repo) = ui.open_repo.clone() {
+        c = c.child(repo_panel(s, hv, &repo, k));
+    }
+
+    match &ui.results {
+        Some(hits) => {
+            c = c.child(
+                row()
+                    .w_full()
+                    .justify_between()
+                    .items_center()
+                    .child(label(&format!("{} results, most downloaded first", hits.len())))
+                    .child(
+                        Button::new("Show suggestions")
+                            .variant(ButtonVariant::GhostMuted)
+                            .control_size(ControlSize::Small)
+                            .on_press(|s: &mut S| {
+                                s.ui_mut().results = None;
+                                s.ui_mut().search_error = None;
+                            })
+                            .build(k)
+                            .key("hd-show-picks"),
+                    ),
+            );
+            let mut list = col().w_full().gap(6.0);
+            for h in hits.iter().take(40) {
+                list = list.child(hit_row(s, hv, h, k));
+            }
+            if hits.is_empty() {
+                list = list.child(small("No models matched. Try fewer words, or turn off Ready-to-run only.", text_dim()));
+            }
+            c = c.child(list);
+        }
+        None => {
+            c = c.child(label("Suggested for computer control"));
+            let starter = catalog::starter_for(&hv.hardware);
+            let mut grid = row().w_full().flex_wrap().gap(8.0);
+            for p in catalog::PICKS {
+                grid = grid.child(pick_tile(s, hv, p, p.repo == starter.repo));
+            }
+            c = c.child(grid);
+        }
+    }
+    card(
+        "Get models",
+        Some("Any GGUF model on Hugging Face works, from tiny 0.5B models to 70B+. Hacker Dive shows the size and whether it fits before you download."),
+        c,
+    )
+}
+
+fn pick_tile<S: ModelsHost>(s: &S, hv: &HubView, p: &'static Pick, starter: bool) -> El {
+    let est = rough_fit(&hv.hardware, Some(p.params_b), p.vision);
+    let opened = s.ui().open_repo.as_deref() == Some(p.repo);
+    let repo = p.repo.to_string();
+    let mut tile = col()
+        .key(format!("hd-pick-{}", p.repo))
+        .w(290.0)
+        .px(12.0)
+        .py(11.0)
+        .gap(6.0)
+        .radius(10.0)
+        .fill(if opened { bg_hover() } else { bg_code() })
+        .border(1.0, if starter { accent().alpha(0.55) } else if opened { border_strong() } else { border_subtle() })
+        .hover(bg_hover())
+        .on_press(move |s: &mut S| s.open_repo(repo.clone()))
+        .child(
+            row()
+                .w_full()
+                .gap(6.0)
+                .items_center()
+                .child(text(p.title).font(inter(13.0, 600.0).lh(16.0)).color(text_primary()).truncate().grow(1.0).shrink().min_w(0.0))
+                .child(if starter { pill("Best start", accent()) } else { el() }),
+        )
+        .child(small(p.blurb, text_dim()).wrap());
+    let mut meta = row().gap(6.0).items_center().flex_wrap();
+    meta = meta.child(pill(if p.vision { "Sees screen" } else { "Text only" }, if p.vision { info() } else { text_muted() }));
+    if let Some(e) = est {
+        meta = meta.child(small(format!("~{} · {}", fmt_bytes(e.needed), e.label), fit_color(e.level)));
+    }
+    tile = tile.child(meta);
+    tile
+}
+
+fn hit_row<S: ModelsHost>(s: &S, hv: &HubView, h: &SearchHit, _k: &Kit) -> El {
+    let repo = h.id.clone();
+    let opened = s.ui().open_repo.as_deref() == Some(h.id.as_str());
+    let est = rough_fit(&hv.hardware, h.params_b(), h.looks_vision());
+    let mut meta = row().gap(6.0).items_center().flex_wrap();
+    if h.looks_vision() {
+        meta = meta.child(pill("Vision", info()));
+    }
+    if !h.has_gguf() {
+        meta = meta.child(pill("Not GGUF", warn()));
+    }
+    if h.gated {
+        meta = meta.child(pill("Needs token", warn()));
+    }
+    meta = meta.child(small(format!("{} downloads · {} likes", compact(h.downloads), compact(h.likes)), text_dim()));
+    if let Some(e) = est {
+        meta = meta.child(small(format!("· {}", e.label), fit_color(e.level)));
+    }
+    row()
+        .key(format!("hd-hit-{}", h.id))
+        .w_full()
+        .px(12.0)
+        .py(9.0)
+        .gap(10.0)
+        .radius(9.0)
+        .items_center()
+        .fill(if opened { bg_hover() } else { bg_code() })
+        .border(1.0, if opened { border_strong() } else { border_subtle() })
+        .hover(bg_hover())
+        .on_press(move |s: &mut S| s.open_repo(repo.clone()))
+        .child(
+            col()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .gap(4.0)
+                .child(text(h.id.clone()).font(inter(12.5, 600.0).lh(16.0)).color(text_primary()).truncate())
+                .child(meta),
+        )
+        .child(small(if opened { "Open" } else { "View files ›" }, text_muted()))
+}
+
+fn compact(n: u64) -> String {
+    match n {
+        0..=999 => n.to_string(),
+        1_000..=999_999 => format!("{:.1}K", n as f64 / 1e3),
+        _ => format!("{:.1}M", n as f64 / 1e6),
+    }
+}
+
+fn repo_panel<S: ModelsHost>(s: &S, hv: &HubView, repo: &str, k: &Kit) -> El {
+    let ui = s.ui();
+    let mut panel = col()
+        .w_full()
+        .px(14.0)
+        .py(13.0)
+        .gap(10.0)
+        .radius(11.0)
+        .fill(bg_elevated())
+        .border(1.0, border_strong())
+        .child(
+            row()
+                .w_full()
+                .items_center()
+                .justify_between()
+                .child(text(repo.to_string()).font(inter(13.5, 650.0).lh(17.0)).color(text_primary()).truncate().shrink().min_w(0.0))
+                .child(
+                    Button::new("Close")
+                        .variant(ButtonVariant::GhostMuted)
+                        .control_size(ControlSize::Small)
+                        .on_press(|s: &mut S| {
+                            let u = s.ui_mut();
+                            u.open_repo = None;
+                            u.repo_files = None;
+                            u.repo_error = None;
+                        })
+                        .build(k)
+                        .key("hd-repo-close"),
+                ),
+        );
+    if ui.repo_loading {
+        return panel.child(small("Reading the file list from Hugging Face…", text_muted()));
+    }
+    if let Some(err) = &ui.repo_error {
+        return panel.child(small(err.clone(), danger()).wrap());
+    }
+    let Some(files) = ui.repo_files.as_ref().filter(|f| f.repo == repo) else {
+        return panel;
+    };
+    if files.variants.is_empty() {
+        let name = repo.rsplit('/').next().unwrap_or(repo).to_string();
+        let q = format!("{name} GGUF");
+        return panel
+            .child(
+                small(
+                    if files.other_weights > 0 {
+                        "This repo has the original weights (safetensors), not GGUF files, so it can't run directly. Community members usually publish GGUF versions."
+                    } else {
+                        "This repo has no GGUF model files."
+                    },
+                    text_muted(),
+                )
+                .wrap(),
+            )
+            .child(
+                row().child(
+                    Button::new("Find GGUF versions")
+                        .variant(ButtonVariant::Contrast)
+                        .control_size(ControlSize::Regular)
+                        .on_press(move |s: &mut S| {
+                            s.ui_mut().query = TextEdit::new(&q);
+                            s.ui_mut().gguf_only = true;
+                            s.run_search();
+                        })
+                        .build(k)
+                        .key("hd-find-gguf"),
+                ),
+            );
+    }
+    let mm_size = files.best_mmproj().map(|m| m.size).unwrap_or(0);
+    let recommended = hackerdive_local::hf::recommend(files, &hv.hardware).map(|v| v.quant.clone());
+    let show_too_big = s.local().show_too_big;
+    panel = panel.child(
+        small(
+            match files.best_mmproj() {
+                Some(m) => format!(
+                    "Sees screenshots: the {} vision file ({}) downloads with any build.",
+                    m.path.rsplit('/').next().unwrap_or(&m.path),
+                    fmt_bytes(m.size)
+                ),
+                None => "Text only: no vision file in this repo. It works from the app's control list.".to_string(),
+            },
+            text_muted(),
+        )
+        .wrap(),
+    );
+    let mut list = col().w_full().gap(5.0);
+    let mut hidden = 0;
+    for v in &files.variants {
+        let est = fit::estimate(&hv.hardware, v.size, mm_size, files.params_b);
+        if !est.level.runs() && !show_too_big && recommended.as_deref() != Some(v.quant.as_str()) {
+            hidden += 1;
+            continue;
+        }
+        let key = hackerdive_local::library::key_for(repo, &v.quant);
+        let installed = hv.installed.iter().any(|m| m.key == key);
+        let downloading = hv.jobs.iter().any(|j| j.key == key && j.active());
+        let is_rec = recommended.as_deref() == Some(v.quant.as_str());
+        let (repo2, quant2) = (repo.to_string(), v.quant.clone());
+        let parts = if v.parts.len() > 1 { format!(" · {} parts", v.parts.len()) } else { String::new() };
+        list = list.child(
+            row()
+                .key(format!("hd-var-{key}"))
+                .w_full()
+                .px(11.0)
+                .py(8.0)
+                .gap(10.0)
+                .radius(8.0)
+                .items_center()
+                .fill(if is_rec { accent().alpha(0.06) } else { bg_code() })
+                .border(1.0, if is_rec { accent().alpha(0.45) } else { border_subtle() })
+                .child(text(v.quant.clone()).font(inter(12.5, 650.0).lh(16.0)).color(text_primary()).w(104.0).truncate())
+                .child(
+                    col()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .gap(2.0)
+                        .child(
+                            row()
+                                .gap(6.0)
+                                .items_center()
+                                .child(small(format!("{}{parts}", fmt_bytes(v.size)), text_primary()))
+                                .child(small(format!("· {}", quant_note(&v.quant)), text_dim()))
+                                .child(if is_rec { pill("Recommended", accent()) } else { el() }),
+                        )
+                        .child(small(format!("{} · {}", est.label, est.detail), fit_color(est.level)).truncate()),
+                )
+                .child(if installed {
+                    pill("Downloaded", accent())
+                } else if downloading {
+                    pill("Downloading", info())
+                } else {
+                    Button::new(if est.level.runs() { "Download" } else { "Download anyway" })
+                        .variant(if is_rec { ButtonVariant::Contrast } else { ButtonVariant::Neutral })
+                        .control_size(ControlSize::Small)
+                        .on_press(move |s: &mut S| s.download(repo2.clone(), quant2.clone()))
+                        .build(k)
+                        .key(format!("hd-dl-{key}"))
+                }),
+        );
+    }
+    panel = panel.child(list);
+    if hidden > 0 {
+        panel = panel.child(
+            row()
+                .gap(8.0)
+                .items_center()
+                .child(small(format!("{hidden} larger builds hidden because they won't fit in this PC's memory."), text_dim()))
+                .child(
+                    Button::new("Show them")
+                        .variant(ButtonVariant::GhostMuted)
+                        .control_size(ControlSize::Small)
+                        .on_press(|s: &mut S| {
+                            s.local_mut().show_too_big = true;
+                            s.save_local();
+                        })
+                        .build(k)
+                        .key("hd-show-big"),
+                ),
+        );
+    }
+    panel
+}
+
+fn settings_card<S: ModelsHost>(s: &S, k: &Kit) -> El {
+    let cfg = s.local();
+    let gpu_idx = if cfg.gpu_off { 1 } else { 0 };
+    let ctx_choices: [u32; 4] = [0, 8192, 16384, 32768];
+    let ctx_idx = ctx_choices.iter().position(|c| *c == cfg.context).unwrap_or(0);
+    let content = col()
+        .w_full()
+        .gap(14.0)
+        .child(
+            row()
+                .w_full()
+                .gap(20.0)
+                .flex_wrap()
+                .child(
+                    col()
+                        .gap(5.0)
+                        .child(label("Graphics card"))
+                        .child(
+                            SegmentedControl::new(&["Use GPU when found", "CPU only"], Some(gpu_idx))
+                                .key("hd-seg-gpu")
+                                .fit()
+                                .on_pick(|s: &mut S, idx: usize, _| {
+                                    s.local_mut().gpu_off = idx == 1;
+                                    s.save_local();
+                                })
+                                .build(k),
+                        ),
+                )
+                .child(
+                    col()
+                        .gap(5.0)
+                        .child(label("Context length"))
+                        .child(
+                            SegmentedControl::new(&["Auto", "8K", "16K", "32K"], Some(ctx_idx))
+                                .key("hd-seg-ctx")
+                                .fit()
+                                .on_pick(move |s: &mut S, idx: usize, _| {
+                                    s.local_mut().context = ctx_choices[idx.min(3)];
+                                    s.save_local();
+                                })
+                                .build(k),
+                        ),
+                ),
+        )
+        .child(toggle(
+            "Always send valid plans",
+            "Locks the model's reply to the JSON format Hacker Dive reads, so small models can't break a task. Turn off only for testing.",
+            cfg.strict_json,
+            "hd-strict",
+            |s: &mut S| {
+                let v = !s.local().strict_json;
+                s.local_mut().strict_json = v;
+                s.save_local();
+            },
+            k,
+        ))
+        .child(
+            col()
+                .gap(5.0)
+                .child(label("Hugging Face token (optional)"))
+                .child(
+                    row()
+                        .w_full()
+                        .gap(8.0)
+                        .child(
+                            TextInput::new(&s.ui().token_edit)
+                                .width(None)
+                                .secure()
+                                .placeholder(if cfg.hf_token.is_empty() { "Only for gated models such as Llama. Starts with hf_" } else { "Saved. Paste a new one to replace it" })
+                                .on_edit(|s: &mut S| &mut s.ui_mut().token_edit)
+                                .on_submit(|s: &mut S, _| save_token(s))
+                                .build(k)
+                                .label("Hugging Face token")
+                                .grow(1.0)
+                                .shrink()
+                                .min_w(0.0),
+                        )
+                        .child(
+                            Button::new("Save token")
+                                .variant(ButtonVariant::Neutral)
+                                .control_size(ControlSize::Regular)
+                                .on_press(|s: &mut S| save_token(s))
+                                .build(k)
+                                .key("hd-token-save"),
+                        ),
+                )
+                .child(small("Stored only in Hacker Dive's settings file on this PC and sent only to huggingface.co.", text_dim())),
+        );
+    card("Engine", Some("The built-in engine is llama.cpp, bundled with Hacker Dive. It runs on Vulkan GPUs (NVIDIA, AMD, Intel) or any 64-bit CPU."), content)
+}
+
+fn save_token<S: ModelsHost>(s: &mut S) {
+    let t = s.ui().token_edit.text.trim().to_string();
+    s.local_mut().hf_token = t;
+    s.ui_mut().token_edit = TextEdit::new("");
+    s.save_local();
+    s.ui_mut().note = Some((true, "Hugging Face token saved.".into()));
+}
+
+fn toggle<S: ModelsHost>(title: &str, sub: &str, on: bool, key: &'static str, f: impl Fn(&mut S) + 'static, k: &Kit) -> El {
+    row()
+        .w_full()
+        .items_center()
+        .justify_between()
+        .gap(12.0)
+        .child(
+            col()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .gap(2.0)
+                .child(text(title.to_string()).font(inter(13.0, 500.0).lh(16.0)).color(text_primary()))
+                .child(small(sub.to_string(), text_dim()).wrap()),
+        )
+        .child(Switch::new(on).key(key).label(title).hide_label().track_on_color(accent()).on_toggle(f).build(k))
+}

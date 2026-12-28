@@ -3,7 +3,7 @@
 //!
 //! Replaces the legacy Win32 `MessageBoxW` with a custom borderless layered obsidian card
 //! (`tiny_skia` + bundled Inter typography) positioned cleanly below the Dynamic Notch:
-//! - Registers `set_confirm_dialog_hwnd(hwnd)` on creation so BUA Dive's own synthetic
+//! - Registers `set_confirm_dialog_hwnd(hwnd)` on creation so Hacker Dive's own synthetic
 //!   mouse/keyboard engine cannot click or type into it
 //! - Listens to live local speech via `VoiceEngine::set_confirm_intercept(true)` so saying
 //!   **"Yes" / "Allow" / "Go ahead"** approves, **"No" / "Cancel" / "Stop"** denies, and
@@ -722,7 +722,7 @@ pub fn request_human_confirmation_live(
         .replace('"', "\\\"")
         .replace('\n', "\\n");
     let script = format!(
-        "button returned of (display dialog \"{body}\" with title \"BUA Dive — Confirm\" buttons {{\"Bypass all\", \"Deny\", \"Allow\"}} default button \"Allow\" cancel button \"Deny\")"
+        "button returned of (display dialog \"{body}\" with title \"Hacker Dive — Confirm\" buttons {{\"Bypass all\", \"Deny\", \"Allow\"}} default button \"Allow\" cancel button \"Deny\")"
     );
     let out = std::process::Command::new("/usr/bin/osascript")
         .args(["-e", &script])
@@ -771,7 +771,7 @@ pub fn request_human_confirmation_live(
         started_mic_temporarily,
     };
 
-    let class_name = w!("BUADiveDarkConfirmCard");
+    let class_name = w!("HackerDiveDarkConfirmCard");
     unsafe {
         let hinst = GetModuleHandleW(None).unwrap_or_default();
         CLASS_REGISTERED.get_or_init(|| {
@@ -788,7 +788,7 @@ pub fn request_human_confirmation_live(
         let hwnd = match CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
             class_name,
-            w!("BUA Dive — Confirm"),
+            w!("Hacker Dive — Confirm"),
             WS_POPUP,
             0,
             0,

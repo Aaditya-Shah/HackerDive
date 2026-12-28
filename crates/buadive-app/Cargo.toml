@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [[bin]]
-name = "buadive"
+name = "hackerdive"
 path = "src/main.rs"
 
 [dependencies]
@@ -17,6 +17,8 @@ buadive-cursor.workspace = true
 buadive-providers.workspace = true
 buadive-uia.workspace = true
 buadive-voice.workspace = true
+hackerdive-local.workspace = true
+hackerdive-ui.workspace = true
 chrono.workspace = true
 clap.workspace = true
 fontdue.workspace = true
@@ -49,5 +51,4 @@ objc2-foundation.workspace = true
 [build-dependencies]
 image = { version = "0.25", default-features = false, features = ["ico", "png"] }
 
-[target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"

@@ -1,5 +1,5 @@
 //! Per-user login startup registration (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` on Windows).
-//! Launches BUA Dive silently into the tray with the Dynamic Notch active (`buadive gui --background`).
+//! Launches Hacker Dive silently into the tray with the Dynamic Notch active (`buadive gui --background`).
 
 use anyhow::Result;
 #[cfg(windows)]
@@ -16,20 +16,20 @@ use windows::Win32::System::Registry::{
 #[cfg(windows)]
 const RUN_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 #[cfg(windows)]
-const VALUE_NAME: &str = "BUA Dive";
+const VALUE_NAME: &str = "Hacker Dive";
 
 #[cfg(windows)]
 fn wide_null(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// Formats the quoted Registry command line launching BUA Dive in background tray + notch mode.
+/// Formats the quoted Registry command line launching Hacker Dive in background tray + notch mode.
 #[allow(dead_code)]
 pub fn startup_command(exe: &Path) -> String {
     format!("\"{}\" gui --background", exe.display())
 }
 
-/// Enables or disables starting BUA Dive automatically when the current user signs in.
+/// Enables or disables starting Hacker Dive automatically when the current user signs in.
 #[cfg(not(windows))]
 pub fn set_launch_at_startup(_enabled: bool) -> Result<()> {
     Ok(())
@@ -41,7 +41,7 @@ pub fn is_launch_at_startup_enabled() -> bool {
     false
 }
 
-/// Enables or disables starting BUA Dive automatically when the current Windows user signs in.
+/// Enables or disables starting Hacker Dive automatically when the current Windows user signs in.
 #[cfg(windows)]
 pub fn set_launch_at_startup(enabled: bool) -> Result<()> {
     let subkey = wide_null(RUN_SUBKEY);
@@ -65,7 +65,7 @@ pub fn set_launch_at_startup(enabled: bool) -> Result<()> {
             .ok()
             .filter(|p| p.is_file())
             .or_else(|| std::env::current_exe().ok())
-            .context("Could not determine buadive.exe path for startup entry")?;
+            .context("Could not determine hackerdive.exe path for startup entry")?;
         let cmd = wide_null(&startup_command(&exe));
         let bytes = unsafe {
             std::slice::from_raw_parts(cmd.as_ptr() as *const u8, cmd.len() * 2)
@@ -88,7 +88,7 @@ pub fn set_launch_at_startup(enabled: bool) -> Result<()> {
     result
 }
 
-/// Returns `true` when `HKCU\...\Run\BUA Dive` is currently present.
+/// Returns `true` when `HKCU\...\Run\Hacker Dive` is currently present.
 #[cfg(windows)]
 #[allow(dead_code)]
 pub fn is_launch_at_startup_enabled() -> bool {
@@ -132,10 +132,10 @@ mod tests {
 
     #[test]
     fn formats_quoted_background_startup_command() {
-        let cmd = startup_command(Path::new(r"C:\Users\Ali\AppData\Local\Programs\BUA Dive\buadive.exe"));
+        let cmd = startup_command(Path::new(r"C:\Users\Ali\AppData\Local\Programs\Hacker Dive\hackerdive.exe"));
         assert_eq!(
             cmd,
-            r#""C:\Users\Ali\AppData\Local\Programs\BUA Dive\buadive.exe" gui --background"#
+            r#""C:\Users\Ali\AppData\Local\Programs\Hacker Dive\hackerdive.exe" gui --background"#
         );
     }
 }

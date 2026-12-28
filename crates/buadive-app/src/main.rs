@@ -11,6 +11,7 @@ mod instance;
 mod mcp;
 mod notch;
 mod startup;
+mod models_cli;
 
 use anyhow::Result;
 use buadive_agent::{
@@ -34,9 +35,9 @@ use std::time::Duration;
 
 #[derive(Parser)]
 #[command(
-    name = "buadive",
+    name = "hackerdive",
     version,
-    about = "BUA Dive: Ultra-fast pure-Rust computer-use agent"
+    about = "Hacker Dive: Ultra-fast pure-Rust computer-use agent"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -126,7 +127,7 @@ enum Commands {
         #[arg(long, num_args = 0..=1, default_missing_value = "127.0.0.1:8787")]
         http: Option<String>,
     },
-    /// Register BUA Dive MCP server in Claude Code, Codex, Antigravity, Cursor, or OpenCode
+    /// Register Hacker Dive MCP server in Claude Code, Codex, Antigravity, Cursor, or OpenCode
     Connect {
         /// Target client: claude, codex, antigravity, cursor, opencode, or all
         #[arg(default_value = "all")]
@@ -141,7 +142,7 @@ enum Commands {
         #[arg(long)]
         out: String,
     },
-    /// Sign a built Windows installer offline with your Ed25519 key to produce `BUA-Dive-Setup.exe.sig`
+    /// Sign a built Windows installer offline with your Ed25519 key to produce `Hacker-Dive-Setup.exe.sig`
     SignRelease {
         /// Path to the offline PKCS#8 Ed25519 private key file
         #[arg(long)]
@@ -149,12 +150,17 @@ enum Commands {
         /// Exact GitHub release tag (e.g. `v3.0.0`)
         #[arg(long)]
         tag: String,
-        /// Path to the built installer (`target/release/BUA-Dive-Setup.exe`)
+        /// Path to the built installer (`target/release/Hacker-Dive-Setup.exe`)
         #[arg(long)]
         file: String,
         /// Optional output path for the `.sig` file (defaults to `<file>.sig`)
         #[arg(long)]
         out: Option<String>,
+    },
+    /// Built-in models: list, search Hugging Face, download, delete or test one (no account needed)
+    Models {
+        #[command(subcommand)]
+        action: models_cli::ModelsCmd,
     },
     /// Render the Rune UI headlessly to a PNG screenshot for visual inspection
     Snap {
@@ -308,11 +314,13 @@ fn main() -> Result<()> {
             println!("Signed {} (sha256: {}) -> {}", file, sha, sig_path.display());
             Ok(())
         }
+        Commands::Models { action } => models_cli::run(action),
         Commands::Snap { out, tab } => {
             if tab == "notch" { return notch::preview(&out); }
             if tab == "annotations" { return buadive_cursor::annotate::preview(&out); }
             let t = match tab.to_ascii_lowercase().as_str() {
                 "models" => companion::ActiveTab::Models,
+                "library" => companion::ActiveTab::Library,
                 "tests" => companion::ActiveTab::Tests,
                 _ => companion::ActiveTab::Timeline,
             };
@@ -365,6 +373,7 @@ fn run_gui(rt: tokio::runtime::Runtime, start_in_background: bool) -> Result<()>
         buadive_cursor::screenshot::request_screen_recording();
     }
     let cfg = Arc::new(RwLock::new(AppConfig::load()));
+    hackerdive_local::apply_config(&cfg.read().local);
     let hub = SteeringHub::new();
     let traces = TraceStore::new();
     let uia = UiaEngine::start()?;
@@ -566,6 +575,7 @@ async fn run_cli_task(
     trace_out: Option<String>,
 ) -> Result<()> {
     let mut cfg = AppConfig::load();
+    hackerdive_local::apply_config(&cfg.local);
     if let Some(p) = provider.and_then(|s| ProviderKind::from_id(&s)) {
         cfg.provider = p;
     }
@@ -631,7 +641,7 @@ async fn run_cli_task(
     };
 
     println!(
-        "=== BUA Dive Run ===\nProvider: {} | Model: {} ({})\nGoal: {}\n",
+        "=== Hacker Dive Run ===\nProvider: {} | Model: {} ({})\nGoal: {}\n",
         cfg.provider.display_name(),
         cfg.model,
         cfg.reasoning_effort.label(),
@@ -697,6 +707,7 @@ async fn run_providers_probe(discover: bool) -> Result<()> {
 
 fn run_test_stt(wav_path: Option<String>, model_override: Option<String>) -> Result<()> {
     let mut cfg = AppConfig::load();
+    hackerdive_local::apply_config(&cfg.local);
     if let Some(m) = model_override {
         cfg.voice.stt_model_path = m;
     }
@@ -872,6 +883,7 @@ async fn run_test_suite(
     effort: Option<String>,
 ) -> Result<()> {
     let mut cfg = AppConfig::load();
+    hackerdive_local::apply_config(&cfg.local);
     if let Some(p) = provider.and_then(|s| ProviderKind::from_id(&s)) {
         cfg.provider = p;
     }
@@ -900,7 +912,7 @@ async fn run_test_suite(
                 &harness,
                 &cfg,
                 "Sandbox Agent End-to-End",
-                "In the BUADive Sandbox Target window, type 'BUADive' into the edit box, click Submit Query, toggle Enable Turbo, and click Increment Counter, then call done.",
+                "In the HackerDive Sandbox Target window, type 'HackerDive' into the edit box, click Submit Query, toggle Enable Turbo, and click Increment Counter, then call done.",
                 TestMode::Sandbox,
             )
             .await,
@@ -919,7 +931,7 @@ async fn run_test_suite(
         );
     }
 
-    println!("\n=== BUA Dive Test Suite Report ({}) ===", cfg.model);
+    println!("\n=== Hacker Dive Test Suite Report ({}) ===", cfg.model);
     let mut all_ok = true;
     for r in &results {
         if !r.passed {

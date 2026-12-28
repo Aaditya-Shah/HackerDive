@@ -3,7 +3,7 @@
 //! Security model:
 //! - GitHub's asset digest alone is NOT sufficient because a compromised GitHub account can
 //!   upload both a malicious installer and its matching SHA-256 digest.
-//! - Auto-updates therefore REQUIRE a detached Ed25519 signature asset (`BUA-Dive-Setup.exe.sig`)
+//! - Auto-updates therefore REQUIRE a detached Ed25519 signature asset (`Hacker-Dive-Setup.exe.sig`)
 //!   signed with the maintainer's **off-GitHub** private key over a canonical domain-separated
 //!   manifest binding `(tag, asset, size, sha256)`.
 //! - Builds without a pinned signing public key (`RELEASE_SIGNING_PUBKEY_HEX` or compile-time
@@ -25,13 +25,13 @@ use std::{
 };
 use tokio::io::AsyncWriteExt;
 
-const REPO: &str = "AliSharjeell/BUADive";
+const REPO: &str = "Aaditya-Shah/HackerDive";
 const LIMIT: u64 = 128 * 1024 * 1024;
 const SIG_LIMIT: u64 = 4096;
 #[cfg(windows)]
-const SIG_ASSET: &str = "BUA-Dive-Setup.exe.sig";
+const SIG_ASSET: &str = "Hacker-Dive-Setup.exe.sig";
 #[cfg(target_os = "macos")]
-const SIG_ASSET: &str = "BUA-Dive-macOS-arm64.zip.sig";
+const SIG_ASSET: &str = "Hacker-Dive-macOS-arm64.zip.sig";
 
 /// Compile-time pinned Ed25519 public key (64 hex chars = 32 raw bytes) whose private key
 /// is kept strictly **off GitHub** (generated via `buadive release-keygen`).
@@ -114,7 +114,7 @@ pub fn generate_signing_keypair(out: &Path) -> Result<String> {
         std::fs::create_dir_all(parent)?;
     }
     let encoded_priv = format!(
-        "# BUA Dive offline Ed25519 release signing private key (KEEP OFF GITHUB!)\n# pubkey={pub_hex}\n{}\n",
+        "# Hacker Dive offline Ed25519 release signing private key (KEEP OFF GITHUB!)\n# pubkey={pub_hex}\n{}\n",
         base64::engine::general_purpose::STANDARD.encode(pkcs8.as_ref())
     );
     std::fs::write(out, encoded_priv)
@@ -237,7 +237,7 @@ fn candidate(rel: Release) -> Result<Option<Candidate>> {
         .assets
         .iter()
         .find(|a| a.name == SIG_ASSET)
-        .context("Release is missing detached Ed25519 signature (BUA-Dive-Setup.exe.sig)")?;
+        .context("Release is missing detached Ed25519 signature (Hacker-Dive-Setup.exe.sig)")?;
     ensure!(
         (1..=SIG_LIMIT).contains(&sig_asset.size),
         "Unexpected signature size"
@@ -291,7 +291,7 @@ pub async fn check() -> Result<String> {
     };
     let client = reqwest::Client::builder()
         .https_only(true)
-        .user_agent(concat!("BUA-Dive/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Hacker-Dive/", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(120))
         .build()?;
     let response = client
@@ -515,7 +515,7 @@ mod tests {
     fn update_rejects_tampering_and_restores_unlaunchable_replacements() -> Result<()> {
         let root = std::env::temp_dir().join(format!("bua-swap-{}", std::process::id()));
         std::fs::create_dir(&root)?;
-        let current = root.join("buadive.exe");
+        let current = root.join("hackerdive.exe");
         let staged = root.join("release.download");
         let hash = format!("{:x}", Sha256::digest(b"next"));
         std::fs::write(&current, b"original")?;

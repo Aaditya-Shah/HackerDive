@@ -15,7 +15,7 @@ unsafe extern "system" fn find_overlay(hwnd: HWND, data: LPARAM) -> BOOL {
     if pid == std::process::id() {
         let mut name = [0u16; 64];
         let len = unsafe { GetClassNameW(hwnd, &mut name) } as usize;
-        if String::from_utf16_lossy(&name[..len]) == "BUADiveCursorOverlayClass" {
+        if String::from_utf16_lossy(&name[..len]) == "HackerDiveCursorOverlayClass" {
             // EnumWindows runs synchronously while the caller owns this slot.
             unsafe { *(data.0 as *mut HWND) = hwnd };
             return BOOL(0);

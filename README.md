@@ -1,24 +1,35 @@
 <div align="center">
 
-<img src="assets/cursor.png" width="60" alt="">
+<img src="assets/logo.png" width="96" alt="Hacker Dive logo">
 
-# BUA Dive
+# Hacker Dive
 
-**A Ultra Fast Computer Use Agent For Windows and macOS, built in RUST.**
+**A fast computer-use agent for Windows, built in Rust, with AI that runs on your own PC.**
 
-**Completely free to use with your existing subscriptions.** BUA Dive adds no subscription fee or per-task charge.
+No account, no API key, no separate LM Studio or Ollama: download any GGUF model from Hugging Face inside the app and go. Subscriptions and API keys still work if you want them.
 
-Speak while it works. Change your mind mid-task. See every move.
+[Built-in models](#built-in-models) · [Handoff notes](HANDOFF.md) · [License](LICENSE)
 
-[Windows](#install-on-windows-x64) · [macOS](#install-on-macos) · [Model Guide](MODELS.md) · [How it works](#how-it-works) · [Build from source](#developer-quick-start) · [Benchmarks](#benchmarks) · [Dive 4 Roadmap](DIVE4.md)
+<img src="docs/images/models-home.png" width="880" alt="Hacker Dive Models page (demo data)">
 
-<img src="assets/bua-dive-demo.gif" width="880" alt="BUA Dive performing desktop tasks in real time with Gemini Pro Helium Low">
-
-<sub>Recorded with Gemini Pro Helium Low. The montage includes cuts, but all footage plays at real-time speed.</sub>
-
-**[Watch the full demo on YouTube](https://youtu.be/T0ufoQ_AD7Q)**
+<sub>Fork of BUA Dive by Ali Sharjeel, MIT License. Screenshot uses made-up demo data.</sub>
 
 </div>
+
+## Built-in models
+
+Open **Models** in the sidebar.
+
+- Search Hugging Face or paste a model link. Every build shows its size and whether it fits your memory and GPU before you download.
+- Downloads resume after a dropped connection and are checked against Hugging Face's SHA-256.
+- Delete models to free space, or add a .gguf you already have without copying it.
+- Vision models (Qwen-VL, Gemma 3 and others with an mmproj file) see screenshots. Text models work from the app's control list.
+- The engine is llama.cpp, bundled in the `engine` folder. It runs on any 64-bit CPU and on Vulkan GPUs.
+
+Command line: `hackerdive models list | search <words> | files <owner/repo> | pull <owner/repo[:Q4_K_M]> | rm <key> | ask "hello"`.
+
+Developer: Aaditya Shah · [LinkedIn](https://www.linkedin.com/in/skillaaditya/) · [GitHub](https://github.com/Aaditya-Shah)
+
 
 Say **“Open YouTube and find a Rust tutorial.”** By the time you reach “and”, BUA Dive can already be opening YouTube. The next update carries the whole sentence so the agent can search in the tab it just opened. Say “actually, make it about ownership” to steer the same run.
 

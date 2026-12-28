@@ -130,12 +130,13 @@ impl ProviderEngine {
             ProviderKind::Grok => Some("Starting Grok CLI…"),
             ProviderKind::Pi => Some("Starting Pi CLI…"),
             ProviderKind::OpenAiByok | ProviderKind::AnthropicByok | ProviderKind::GeminiByok => None,
+            ProviderKind::Local => Some("Loading the built-in model…"),
         }
     }
 
     /// Returns `true` if the provider already has a warm, alive persistent CLI process (or is BYOK).
     pub async fn is_cli_warm(&self, kind: &ProviderKind) -> bool {
-        if kind.is_byok() {
+        if kind.is_byok() || kind.is_local() {
             return true;
         }
         if matches!(kind, ProviderKind::Codex) {
@@ -307,7 +308,7 @@ impl ProviderEngine {
     pub async fn disconnect(&self, kind: &ProviderKind) {
         self.bump_connection_generation(kind);
         self.invalidate_readiness(kind);
-        if kind.is_byok() {
+        if kind.is_byok() || kind.is_local() {
             self.warm_byok.reset_session(kind).await;
             return;
         }
@@ -355,6 +356,15 @@ impl ProviderEngine {
         } else {
             None
         };
+        if kind.is_local() {
+            // Load the model into memory now so the first task doesn't wait for it.
+            let _ = effort;
+            let _ = system_prompt;
+            hackerdive_local::hub()
+                .endpoint(model, &hackerdive_local::current_engine_settings())
+                .await?;
+            return Ok(());
+        }
         if matches!(kind, ProviderKind::Codex) {
             let client = self.get_or_connect_codex().await?;
             client.prewarm_session(model, effort, system_prompt).await?;
@@ -399,7 +409,7 @@ impl ProviderEngine {
         system_prompt: &str,
         prompt: &str,
     ) -> Result<Option<String>> {
-        if kind.is_byok() {
+        if kind.is_byok() || kind.is_local() {
             let text = self
                 .warm_byok
                 .run_sidecar_prompt(kind, byok, model, ReasoningEffort::Low, system_prompt, prompt)
@@ -423,7 +433,7 @@ impl ProviderEngine {
         req: &TurnRequest,
         delta_tx: Option<mpsc::UnboundedSender<TurnDelta>>,
     ) -> Result<TurnResponse> {
-        if kind.is_byok() {
+        if kind.is_byok() || kind.is_local() {
             return self.warm_byok.send_turn(kind, byok, req, delta_tx).await;
         }
 
@@ -646,7 +656,7 @@ impl ProviderEngine {
     }
 
     pub async fn cancel_inflight(&self, kind: &ProviderKind) {
-        if kind.is_byok() {
+        if kind.is_byok() || kind.is_local() {
             self.warm_byok.cancel_inflight();
             return;
         }
@@ -679,6 +689,7 @@ impl ProviderEngine {
     }
 
     pub async fn shutdown_all(&self) {
+        hackerdive_local::hub().engine.stop().await;
         let mut guard = self.warm_acp.lock().await;
         for (_, client) in guard.drain() {
             client.shutdown().await;

@@ -263,6 +263,8 @@ dependencies = [
  "chrono",
  "clap",
  "fontdue",
+ "hackerdive-local",
+ "hackerdive-ui",
  "image",
  "keyframe",
  "objc2",
@@ -340,6 +342,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "buadive-core",
+ "hackerdive-local",
  "parking_lot",
  "reqwest",
  "serde",
@@ -917,6 +920,34 @@ name = "glob"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
+
+[[package]]
+name = "hackerdive-local"
+version = "3.0.0"
+dependencies = [
+ "anyhow",
+ "buadive-core",
+ "parking_lot",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "tracing",
+ "windows 0.58.0",
+]
+
+[[package]]
+name = "hackerdive-ui"
+version = "3.0.0"
+dependencies = [
+ "anyhow",
+ "buadive-core",
+ "hackerdive-local",
+ "rune",
+ "rune-kit",
+ "rune-theme-opencode",
+]
 
 [[package]]
 name = "half"

@@ -1,4 +1,5 @@
 mod accounts;
+mod local_models;
 use buadive_agent::{
     run_sandbox_deterministic_tests, run_test_case, AgentHarness, LiveStatus, TestCaseResult,
     TestMode,
@@ -36,6 +37,11 @@ static ICON_MODELS: Icon = Icon {
     name: "buadive-models",
     view: 16.0,
     body: r#"<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1.2" stroke="currentColor" stroke-width="1.25" fill="none"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1.2" stroke="currentColor" stroke-width="1.25" fill="none"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1.2" stroke="currentColor" stroke-width="1.25" fill="none"/><rect x="9" y="9" width="4.5" height="4.5" rx="1.2" stroke="currentColor" stroke-width="1.25" fill="none"/>"#,
+};
+static ICON_CHIP: Icon = Icon {
+    name: "hackerdive-chip",
+    view: 16.0,
+    body: r#"<rect x="4" y="4" width="8" height="8" rx="1.6" stroke="currentColor" stroke-width="1.25" fill="none"/><rect x="6.4" y="6.4" width="3.2" height="3.2" rx="0.6" fill="currentColor"/><path d="M6 1.8V4M10 1.8V4M6 12V14.2M10 12V14.2M1.8 6H4M1.8 10H4M12 6H14.2M12 10H14.2" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/>"#,
 };
 #[allow(dead_code)]
 static ICON_TESTS: Icon = Icon {
@@ -97,6 +103,8 @@ fn logo(size: f32) -> El {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveTab {
     Timeline,
+    /// Hacker Dive's built-in model manager.
+    Library,
     Models,
     Tests,
 }
@@ -174,6 +182,11 @@ pub struct CompanionState {
     discovering_providers: bool,
     test_results: Vec<TestCaseResult>,
     test_running: bool,
+
+    /// Models page (built-in AI) state.
+    models_ui: hackerdive_ui::ModelsUi,
+    /// Bumped when downloads, installed models or the engine change, so the window redraws.
+    local_rev: u64,
 }
 
 impl CompanionState {
@@ -231,6 +244,8 @@ impl CompanionState {
             discovering_providers: true,
             test_results: Vec::new(),
             test_running: false,
+            models_ui: hackerdive_ui::ModelsUi::default(),
+            local_rev: 0,
             cfg_snapshot: cfg,
             deps: Some(deps),
             app_handle: handle,
@@ -487,6 +502,8 @@ impl CompanionState {
                 },
             ],
             test_running: false,
+            models_ui: hackerdive_ui::ModelsUi::default(),
+            local_rev: 0,
             cfg_snapshot: cfg,
         }
     }
@@ -904,6 +921,7 @@ impl CompanionState {
         api.gemini_api_key = self.gemini_key_edit.text.trim().to_string();
         api.gemini_base_url = self.gemini_url_edit.text.trim().to_string();
 
+        hackerdive_local::apply_config(&self.cfg_snapshot.local);
         if let Some(ref deps) = self.deps {
             let account = self.cfg_snapshot.account_id(&self.cfg_snapshot.provider);
             deps.harness
@@ -1039,7 +1057,7 @@ fn welcome(s: &CompanionState, page: usize, k: &Kit) -> El {
             let fade = ((t - 0.84) / 0.52).clamp(0., 1.);
             center = center.child(crate::art::light(770., light))
                 .child(crate::art::signature(write))
-                .child(text("BUA Dive").font(inter_style(60., 630.).lh(72.)).color(text_primary()).opacity(fade))
+                .child(text("Hacker Dive").font(inter_style(60., 630.).lh(72.)).color(text_primary()).opacity(fade))
                 .child(note("Speak a task. Watch it happen. Change your mind as you go.").opacity(fade))
                 .child(el().h(16.))
                 .child(next("Get started", "intro-go", 1));
@@ -1079,13 +1097,19 @@ fn welcome(s: &CompanionState, page: usize, k: &Kit) -> El {
                 .child(note(&format!("{}  ·  {}", s.cfg_snapshot.model_pill_label(),
                     if available { "Provider detected" } else { "Choose one provider to get started" })))
                 .child(choices)
+                .child(
+                    row().gap(10.).items_center()
+                        .child(text("No account? Run a free model on this PC instead.").font(inter_style(12.5, 500.).lh(17.)).color(text_primary()))
+                        .child(Button::new("Use a built-in model").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular)
+                            .on_press(|s: &mut CompanionState| s.start_builtin_setup()).build(k).key("welcome-builtin")),
+                )
                 .child(text(s.connection_note.clone().unwrap_or_else(||
                     format!("{} Sign in with your own account.", crate::dependencies::INSTALL_NOTE).into()))
                     .w(560.).wrap().font(inter_style(12., 400.).lh(17.)).color(text_muted()))
                 .child(row().gap(12.).items_center()
                     .child(Button::new("Choose model").variant(ButtonVariant::Neutral).control_size(ControlSize::Large)
                         .on_press(|s: &mut CompanionState| s.finish_setup(true)).build(k).key("choose-model"))
-                    .child(Button::new("Open BUA Dive").variant(ButtonVariant::Contrast).control_size(ControlSize::Large)
+                    .child(Button::new("Open Hacker Dive").variant(ButtonVariant::Contrast).control_size(ControlSize::Large)
                         .on_press(|s: &mut CompanionState| s.finish_setup(false)).build(k).key("finish")));
         }
     }
@@ -1187,7 +1211,7 @@ fn build_custom_titlebar(s: &CompanionState) -> El {
                 .window_drag()
                 .child(logo(16.0))
                 .child(
-                    text("BUA Dive")
+                    text("Hacker Dive")
                         .font(inter_style(11.5, 550.0).lh(14.0))
                         .color(text_muted()),
                 )
@@ -1314,6 +1338,7 @@ pub fn view(s: &CompanionState, _cx: &mut Cx<CompanionState>) -> El {
                 .min_h(0.0)
                 .child(build_timeline_pane(s, &k))
                 .child(build_top_composer(s, &k)),
+            ActiveTab::Library => hackerdive_ui::models_page(s, &k),
             ActiveTab::Models => build_models_pane(s, &k),
             ActiveTab::Tests => build_timeline_pane(s, &k),
         });
@@ -1336,7 +1361,7 @@ pub fn view(s: &CompanionState, _cx: &mut Cx<CompanionState>) -> El {
 }
 
 fn build_sidebar(s: &CompanionState, k: &Kit) -> El {
-    // Brand header: BUA PNG logo + BUA Dive, then Model · Effort on row 1 and Provider on row 2
+    // Brand header: BUA PNG logo + Hacker Dive, then Model · Effort on row 1 and Provider on row 2
     let brand = row()
         .w_full()
         .px(16.0)
@@ -1351,7 +1376,7 @@ fn build_sidebar(s: &CompanionState, k: &Kit) -> El {
                 .min_w(0.0)
                 .gap(2.0)
                 .child(
-                    text("BUA Dive")
+                    text("Hacker Dive")
                         .font(inter_style(15.5, 640.0).lh(19.0))
                         .color(text_primary()),
                 )
@@ -1397,6 +1422,7 @@ fn build_sidebar(s: &CompanionState, k: &Kit) -> El {
         .px(10.0)
         .gap(3.0)
         .child(nav_item("Timeline", &ICON_TIMELINE, ActiveTab::Timeline, "nav-timeline"))
+        .child(nav_item("Models", &ICON_CHIP, ActiveTab::Library, "nav-library"))
         .child(nav_item("Settings", &ICON_MODELS, ActiveTab::Models, "nav-models"));
 
     // Recent Runs list
@@ -2121,7 +2147,7 @@ fn build_models_pane(s: &CompanionState, k: &Kit) -> El {
                         .color(text_primary()),
                 )
                 .child(
-                    text("Choose how BUA Dive works on this computer.")
+                    text("Choose how Hacker Dive works on this computer.")
                         .font(inter_style(12.5, 400.0).lh(17.0))
                         .color(text_muted()),
                 ),
@@ -2291,7 +2317,21 @@ fn build_models_pane(s: &CompanionState, k: &Kit) -> El {
                     }),
             )
             .child(model_chips)
-            .child(if s.cfg_snapshot.provider.is_byok() {
+            .child(if s.cfg_snapshot.provider.is_local() {
+                let installed = hackerdive_local::hub().installed().len();
+                row().w_full().gap(12.).items_center()
+                    .child(field_label(&if installed == 0 {
+                        "Runs on this PC with no account. Download a model first.".to_string()
+                    } else {
+                        format!("Runs on this PC with no account or internet. {installed} model{} downloaded.", if installed == 1 { "" } else { "s" })
+                    }).grow(1.0).shrink().min_w(0.0))
+                    .child(Button::new("Open Models")
+                        .variant(ButtonVariant::Contrast)
+                        .control_size(ControlSize::Regular)
+                        .on_press(|s: &mut CompanionState| s.tab = ActiveTab::Library)
+                        .build(k)
+                        .key("btn-open-library"))
+            } else if s.cfg_snapshot.provider.is_byok() {
                 build_byok_config_section(s, k)
             } else if let Some(p) = s.providers.iter().find(|p| p.kind == s.cfg_snapshot.provider) {
                 row().gap(12.).items_center().child(accounts::controls(s,p,k,"selected"))
@@ -2933,7 +2973,7 @@ fn build_models_pane(s: &CompanionState, k: &Kit) -> El {
         .gap(16.0)
         .scroll(ScrollSpec::default())
         .child(header)
-        .child(SegmentedControl::new(&["Model", "Voice", "Controls", "Providers", "Updates"], Some(s.settings_page))
+        .child(SegmentedControl::new(&["Model", "Voice", "Controls", "Providers", "Updates", "About"], Some(s.settings_page))
             .key("settings-section").fit().on_pick(|s: &mut CompanionState, page, _| s.settings_page = page).build(k))
         .child(match s.settings_page {
             1 => col().w_full().gap(16.).child(voice_card).child(voice_setup(s,k))
@@ -2945,7 +2985,7 @@ fn build_models_pane(s: &CompanionState, k: &Kit) -> El {
             4 => {
                 let ready = crate::updates::ready();
                 let busy = s.live_status.running || s.voice_ui.listening || s.test_running || s.connecting.is_some() || s.installing.is_some();
-                section_card(concat!("BUA Dive  ·  ", env!("CARGO_PKG_VERSION")), col().gap(14.)
+                section_card(concat!("Hacker Dive  ·  ", env!("CARGO_PKG_VERSION")), col().gap(14.)
                     .child(field_label(if s.checking { "Checking GitHub…" } else { &s.update_status }))
                     .child(field_label(if ready && busy { "Finish your task and turn off the microphone to restart." }
                         else { "Checks every six hours. Installed copies update when you quit." }))
@@ -2954,9 +2994,58 @@ fn build_models_pane(s: &CompanionState, k: &Kit) -> El {
                         .on_press(|s: &mut CompanionState| if crate::updates::ready() {s.restart_for_update()} else {s.check_updates()})
                         .build(k).key("check-updates"))))
             }
+            5 => about_card(k),
             _ => active_card,
         })
         .child(field_label(s.toast.as_deref().unwrap_or("")))
+}
+
+const DEV_LINKEDIN: &str = "https://www.linkedin.com/in/skillaaditya/";
+const DEV_GITHUB: &str = "https://github.com/Aaditya-Shah";
+
+fn about_card(k: &Kit) -> El {
+    let link = |label: &'static str, url: &'static str, key: &'static str| {
+        Button::new(label)
+            .variant(ButtonVariant::Neutral)
+            .control_size(ControlSize::Regular)
+            .on_press(move |_: &mut CompanionState| {
+                let _ = buadive_cursor::AppCatalog::open_url(url);
+            })
+            .build(k)
+            .key(key)
+    };
+    section_card(
+        "About",
+        col()
+            .gap(14.)
+            .child(
+                row()
+                    .gap(14.)
+                    .items_center()
+                    .child(logo(56.))
+                    .child(
+                        col()
+                            .gap(3.)
+                            .child(text(concat!("Hacker Dive ", env!("CARGO_PKG_VERSION"))).font(inter_style(17., 620.).lh(22.)).color(text_primary()))
+                            .child(field_label("A fast computer-use agent with AI that runs on your own PC.")),
+                    ),
+            )
+            .child(
+                col()
+                    .gap(4.)
+                    .child(text("Developer").font(inter_style(12., 600.).lh(15.)).color(text_primary()))
+                    .child(field_label("Aaditya Shah"))
+                    .child(row().gap(8.).child(link("LinkedIn", DEV_LINKEDIN, "about-linkedin")).child(link("GitHub", DEV_GITHUB, "about-github"))),
+            )
+            .child(
+                col()
+                    .gap(4.)
+                    .child(text("Credits").font(inter_style(12., 600.).lh(15.)).color(text_primary()))
+                    .child(field_label("Based on BUA Dive by Ali Sharjeel, used under the MIT License."))
+                    .child(field_label("Built-in engine: llama.cpp by the ggml authors (MIT License)."))
+                    .child(field_label("Models come from Hugging Face. Each model keeps its own license, shown on its Hugging Face page.")),
+            ),
+    )
 }
 
 #[allow(dead_code)]
@@ -3010,7 +3099,7 @@ fn build_tests_pane(s: &CompanionState, k: &Kit) -> El {
                 .on_press(|s: &mut CompanionState| {
                     s.run_single_test(
                         "Sandbox End-to-End (LLM)",
-                        "In the BUADive Sandbox Target window, type 'Hello Rune' into the text box, click Submit Query, toggle Enable Turbo, and click Increment Counter, then call done.".into(),
+                        "In the HackerDive Sandbox Target window, type 'Hello Rune' into the text box, click Submit Query, toggle Enable Turbo, and click Increment Counter, then call done.".into(),
                         TestMode::Sandbox,
                     );
                 })
@@ -3517,7 +3606,7 @@ fn handle_close_request(s: &mut CompanionState, _tx: &mut Tx) -> CloseResponse {
 }
 
 /// Applies the executable's embedded BUA PNG icon (`buadive.ico` resource #1) to our Win32 window
-/// so the Windows taskbar and Alt-Tab switcher show the crisp BUA Dive logo instead of a generic exe icon.
+/// so the Windows taskbar and Alt-Tab switcher show the crisp Hacker Dive logo instead of a generic exe icon.
 #[cfg(windows)]
 fn apply_window_icon_from_exe() {
     use windows::core::{w, PCWSTR};
@@ -3528,7 +3617,7 @@ fn apply_window_icon_from_exe() {
         WM_SETICON,
     };
     unsafe {
-        let hwnd = FindWindowW(PCWSTR::null(), w!("BUA Dive")).unwrap_or_default();
+        let hwnd = FindWindowW(PCWSTR::null(), w!("Hacker Dive")).unwrap_or_default();
         if hwnd.0.is_null() {
             return;
         }
@@ -3553,7 +3642,7 @@ pub fn run_rune_companion(deps: Arc<AppDeps>) {
         fonts: rune_theme_opencode::FONTS,
         families: rune_theme_opencode::FAMILIES,
         ..AppSpec::new(
-            "BUA Dive",
+            "Hacker Dive",
             (1140.0, 720.0),
             CompanionState::preview_demo,
             view,
@@ -3592,6 +3681,7 @@ pub fn run_rune_companion(deps: Arc<AppDeps>) {
                     }
                 });
             }
+            local_models::watch_hub(ready_handle.clone(), &ready_deps.runtime);
             let updates = ready_handle.clone();
             ready_deps.runtime.spawn(async move {
                 loop {
@@ -3820,7 +3910,7 @@ mod tests {
 
     fn runtime(close_to_tray: bool) -> rune::Runtime<CompanionState> {
         let app = App::new(AppSpec::new(
-            "BUA Dive test",
+            "Hacker Dive test",
             (1140.0, 720.0),
             CompanionState::preview_demo,
             view,

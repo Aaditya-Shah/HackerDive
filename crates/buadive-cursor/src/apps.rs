@@ -105,7 +105,7 @@ impl AppCatalog {
         }
         if is_self_app_name(q) {
             return Err(anyhow!(
-                "BUA Dive is already running as your overlay agent; do not launch or focus BUA Dive's own window"
+                "Hacker Dive is already running as your overlay agent; do not launch or focus Hacker Dive's own window"
             ));
         }
 
@@ -273,7 +273,7 @@ pub(crate) fn home() -> PathBuf {
 fn is_self_app_name(name: &str) -> bool {
     let low = name.trim().to_ascii_lowercase();
     let compact: String = low.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-    compact == "buadive" || compact == "buadiveexe" || compact == "buadivecomputer"
+    compact == "hackerdive" || compact == "hackerdiveexe" || compact == "hackerdivecomputer"
 }
 
 fn collect_files(
@@ -342,8 +342,8 @@ mod tests {
 
         let desktop = AppCatalog::resolve_known_path("Desktop");
         assert!(desktop.ends_with("Desktop"));
-        assert!(is_self_app_name("BUA Dive"));
-        assert!(is_self_app_name("buadive.exe"));
-        assert!(cat.launch_app("BUA Dive", None).is_err());
+        assert!(is_self_app_name("Hacker Dive"));
+        assert!(is_self_app_name("hackerdive.exe"));
+        assert!(cat.launch_app("Hacker Dive", None).is_err());
     }
 }

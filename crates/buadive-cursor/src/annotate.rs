@@ -127,7 +127,7 @@ pub fn clear_screen_annotations() -> Result<()> {
 
 fn run_annotate_loop(rx: mpsc::Receiver<AnnotateCmd>) -> Result<()> {
     let font = inter(true);
-    let panel = Panel::new("BUADiveScreenAnnotateClass", "BUADive Screen Annotations")?;
+    let panel = Panel::new("HackerDiveScreenAnnotateClass", "HackerDive Screen Annotations")?;
     let mut active_items: Vec<AnnotationItem> = Vec::new();
     let mut expires_at: Option<Instant> = None;
     let mut visible = false;

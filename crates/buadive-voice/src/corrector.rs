@@ -68,7 +68,7 @@ const BUILTIN_HOMOPHONES: &[(&str, &str)] = &[
     ("chat gpt", "ChatGPT"),
     ("linked in", "LinkedIn"),
     ("blender five point three", "Blender 5.3"),
-    ("bua dive", "BUA Dive"),
+    ("hacker dive", "Hacker Dive"),
 ];
 
 impl ContextSpeechCorrector {

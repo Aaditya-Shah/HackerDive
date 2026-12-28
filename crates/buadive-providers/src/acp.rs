@@ -223,7 +223,7 @@ impl WarmAcpClient {
                 json!({
                     "protocolVersion": 1,
                     "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false } },
-                    "clientInfo": { "name": "BUADive-Computer", "title": "BUADive-Computer", "version": "0.1.0" }
+                    "clientInfo": { "name": "HackerDive", "title": "HackerDive", "version": "0.1.0" }
                 }),
                 Duration::from_secs(15),
             )

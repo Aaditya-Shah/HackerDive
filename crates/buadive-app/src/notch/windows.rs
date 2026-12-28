@@ -80,7 +80,7 @@ pub(super) fn run_notch_window(shared: Arc<NotchShared>) -> Result<()> {
 
     let hwnd = unsafe {
         let hinstance = GetModuleHandleW(None)?;
-        let class_name = w!("BUADiveDynamicNotchClass");
+        let class_name = w!("HackerDiveDynamicNotchClass");
         let wc = WNDCLASSW {
             style: CS_HREDRAW | CS_VREDRAW,
             lpfnWndProc: Some(notch_wnd_proc),
@@ -93,7 +93,7 @@ pub(super) fn run_notch_window(shared: Arc<NotchShared>) -> Result<()> {
         let hwnd = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             class_name,
-            w!("BUADive Dynamic Notch"),
+            w!("HackerDive Dynamic Notch"),
             WS_POPUP,
             init_x,
             0,
@@ -184,7 +184,7 @@ fn add_tray_icon(hwnd: HWND) {
             .unwrap_or_default(),
             ..Default::default()
         };
-        let tip = "BUA Dive · Click to toggle the mic · Right-click to open or quit";
+        let tip = "Hacker Dive · Click to toggle the mic · Right-click to open or quit";
         for (dst, src) in nid.szTip.iter_mut().zip(tip.encode_utf16()) {
             *dst = src;
         }
@@ -205,9 +205,9 @@ fn pick_tray_command(hwnd: HWND) -> Option<TrayCommand> {
         let Ok(menu) = CreatePopupMenu() else {
             return Some(TrayCommand::Open);
         };
-        let _ = AppendMenuW(menu, MF_STRING, TrayCommand::Open.id(), w!("Open BUA Dive"));
+        let _ = AppendMenuW(menu, MF_STRING, TrayCommand::Open.id(), w!("Open Hacker Dive"));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-        let _ = AppendMenuW(menu, MF_STRING, TrayCommand::Quit.id(), w!("Quit BUA Dive"));
+        let _ = AppendMenuW(menu, MF_STRING, TrayCommand::Quit.id(), w!("Quit Hacker Dive"));
         let mut pt = POINT::default();
         let _ = GetCursorPos(&mut pt);
         // Windows only dismisses a tray menu on an outside click if its owner is in the foreground.
@@ -641,7 +641,7 @@ fn hidden_notch_window_stays_alive_and_can_be_shown_again() {
         CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             w!("STATIC"),
-            w!("BUADive visibility test"),
+            w!("HackerDive visibility test"),
             WS_POPUP,
             0,
             0,

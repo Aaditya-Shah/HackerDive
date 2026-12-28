@@ -16,6 +16,8 @@ pub enum ProviderKind {
     OpenAiByok,
     AnthropicByok,
     GeminiByok,
+    /// Hacker Dive's built-in engine running a downloaded open model on this computer.
+    Local,
 }
 
 impl ProviderKind {
@@ -34,6 +36,7 @@ impl ProviderKind {
 
     pub fn all() -> &'static [ProviderKind] {
         &[
+            ProviderKind::Local,
             ProviderKind::Antigravity,
             ProviderKind::Codex,
             ProviderKind::Claude,
@@ -61,6 +64,7 @@ impl ProviderKind {
             ProviderKind::OpenAiByok => "openai-byok",
             ProviderKind::AnthropicByok => "anthropic-byok",
             ProviderKind::GeminiByok => "gemini-byok",
+            ProviderKind::Local => "local",
         }
     }
 
@@ -77,6 +81,7 @@ impl ProviderKind {
             ProviderKind::OpenAiByok => "OpenAI (BYOK)",
             ProviderKind::AnthropicByok => "Anthropic (BYOK)",
             ProviderKind::GeminiByok => "Gemini (BYOK)",
+            ProviderKind::Local => "Built-in model (on this PC)",
         }
     }
 
@@ -93,6 +98,7 @@ impl ProviderKind {
             ProviderKind::OpenAiByok => "OpenAI",
             ProviderKind::AnthropicByok => "Anthropic",
             ProviderKind::GeminiByok => "Gemini",
+            ProviderKind::Local => "Built-in",
         }
     }
 
@@ -109,8 +115,14 @@ impl ProviderKind {
             "openai" | "openai-byok" => Some(ProviderKind::OpenAiByok),
             "anthropic" | "anthropic-byok" => Some(ProviderKind::AnthropicByok),
             "gemini" | "gemini-byok" => Some(ProviderKind::GeminiByok),
+            "local" | "builtin" | "built-in" | "offline" => Some(ProviderKind::Local),
             _ => None,
         }
+    }
+
+    /// Runs on this computer with no account, key or network.
+    pub fn is_local(&self) -> bool {
+        matches!(self, ProviderKind::Local)
     }
 
     pub fn is_byok(&self) -> bool {
@@ -279,7 +291,7 @@ pub struct VoiceConfig {
 fn default_voice_paths() -> [String; 3] {
     let pack = crate::paths::local_data_root()
         .unwrap_or_default()
-        .join("BUADive-Computer")
+        .join("HackerDive")
         .join("voice-0.6");
     let file = |name: &str| pack.join(name).to_string_lossy().into_owned();
     [
@@ -294,7 +306,7 @@ fn default_voice_paths() -> [String; 3] {
 fn default_voice_paths() -> [String; 3] {
         let local_app_data = std::env::var("LOCALAPPDATA")
             .unwrap_or_else(|_| r"C:\Users\alish\AppData\Local".to_string());
-        let pack = PathBuf::from(&local_app_data).join(r"BUADive-Computer\voice-0.6");
+        let pack = PathBuf::from(&local_app_data).join(r"HackerDive\voice-0.6");
         let cohere_pack = pack.join("cohere-transcribe-2.0-nano-Q4_K_M.gguf");
         let moonshine_pack = pack.join("moonshine-streaming-medium-Q8_0.gguf");
         let legacy_model = pack.join("nemotron-3.5-asr-streaming-0.6b-Q5_K_M.gguf");
@@ -421,7 +433,7 @@ impl SpeechModel {
             Self::Cohere2Nano => find_cohere_2_nano(),
             Self::Moonshine => find_moonshine_medium(),
             Self::GigaAm | Self::Qwen3Asr => {
-                let base = crate::paths::local_data_root()?.join("BUADive-Computer");
+                let base = crate::paths::local_data_root()?.join("HackerDive");
                 ["models", "voice-0.6"]
                     .iter()
                     .map(|dir| base.join(dir).join(self.file_name()))
@@ -434,7 +446,7 @@ impl SpeechModel {
 
 pub fn find_cohere_2_nano() -> Option<String> {
     if let Some(local) = crate::paths::local_data_root() {
-        let base = local.join("BUADive-Computer");
+        let base = local.join("HackerDive");
         for rel in [
             "models/cohere-transcribe-2.0-nano-Q4_K_M.gguf",
             "voice-0.6/cohere-transcribe-2.0-nano-Q4_K_M.gguf",
@@ -469,7 +481,7 @@ pub fn find_cohere_2_nano() -> Option<String> {
 
 pub fn find_moonshine_medium() -> Option<String> {
     if let Some(local) = crate::paths::local_data_root() {
-        let base = local.join("BUADive-Computer");
+        let base = local.join("HackerDive");
         for (folder, file) in [
             ("models", "moonshine-streaming-medium-Q8_0.gguf"),
             ("voice-0.6", "moonshine-streaming-medium-Q8_0.gguf"),
@@ -528,6 +540,35 @@ pub struct ByokConfig {
     pub gemini_base_url: String,
 }
 
+/// Settings for the built-in model engine.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LocalConfig {
+    /// Optional Hugging Face token, only needed for gated models.
+    #[serde(default)]
+    pub hf_token: String,
+    /// Keep the model on the processor even when a GPU is present.
+    #[serde(default)]
+    pub gpu_off: bool,
+    /// Context length in tokens; 0 lets the engine pick the largest that fits.
+    #[serde(default)]
+    pub context: u32,
+    /// CPU threads; 0 = automatic.
+    #[serde(default)]
+    pub threads: u32,
+    /// Constrain replies to valid JSON so small models never send broken plans.
+    #[serde(default = "default_true")]
+    pub strict_json: bool,
+    /// Show models that need more memory than this computer has.
+    #[serde(default)]
+    pub show_too_big: bool,
+}
+
+impl Default for LocalConfig {
+    fn default() -> Self {
+        Self { hf_token: String::new(), gpu_off: false, context: 0, threads: 0, strict_json: true, show_too_big: false }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProviderAccount {
     pub id: uuid::Uuid,
@@ -583,7 +624,7 @@ pub struct AppConfig {
     /// Closing the companion window hides it to the system tray and keeps the Dynamic Notch & hotkeys active
     #[serde(default = "default_true")]
     pub close_to_tray: bool,
-    /// Launch BUA Dive quietly in the background (notch + tray) when Windows starts
+    /// Launch Hacker Dive quietly in the background (notch + tray) when Windows starts
     #[serde(default)]
     pub launch_at_startup: bool,
     /// Apps excluded from UIA reads and screenshot capture for privacy (password managers, etc.)
@@ -601,6 +642,8 @@ pub struct AppConfig {
     pub hotkeys: HotkeyConfig,
     pub voice: VoiceConfig,
     pub byok: ByokConfig,
+    #[serde(default)]
+    pub local: LocalConfig,
 }
 
 impl Default for AppConfig {
@@ -608,8 +651,8 @@ impl Default for AppConfig {
         Self {
             accounts: Vec::new(),
             default_models: Default::default(),
-            provider: ProviderKind::Antigravity,
-            model: "gemini-helium".to_string(),
+            provider: ProviderKind::Local,
+            model: "auto".to_string(),
             reasoning_effort: ReasoningEffort::Low,
             max_steps: 0,
             animate_cursor: true,
@@ -634,6 +677,7 @@ impl Default for AppConfig {
             hotkeys: HotkeyConfig::default(),
             voice: VoiceConfig::default(),
             byok: ByokConfig::default(),
+            local: LocalConfig::default(),
         }
     }
 }
@@ -696,7 +740,7 @@ impl AppConfig {
     }
 
     pub fn config_path() -> PathBuf {
-        crate::paths::config_root().join("BUADive-Computer").join("config.json")
+        crate::paths::config_root().join("HackerDive").join("config.json")
     }
 
     pub fn load() -> Self {
@@ -756,6 +800,9 @@ impl AppConfig {
             ProviderKind::Claude if low.starts_with("gemini-") || low.starts_with("gpt-") || low.is_empty() => {
                 self.model = "claude-sonnet-5-6".to_string();
             }
+            ProviderKind::Local if low.is_empty() || low.starts_with("gpt-") || low.starts_with("gemini-") || low.starts_with("claude-") => {
+                self.model = "auto".to_string();
+            }
             _ => {}
         }
         if self.provider != ProviderKind::Antigravity {
@@ -788,6 +835,17 @@ impl AppConfig {
     }
 
     pub fn model_display_name(&self) -> String {
+        if self.provider.is_local() {
+            if self.model.trim().is_empty() || self.model == "auto" {
+                return "Built-in model".to_string();
+            }
+            let repo = self.model.split(':').next().unwrap_or(&self.model);
+            let short = repo.rsplit('/').next().unwrap_or(repo).trim_end_matches("-GGUF").trim_end_matches("-gguf");
+            return match self.model.split_once(':') {
+                Some((_, q)) => format!("{short} {q}"),
+                None => short.to_string(),
+            };
+        }
         match self.model.as_str() {
             "gemini-helium" => "Gemini Helium".to_string(),
             "gemini-4-neon" => "Gemini Neon".to_string(),
@@ -810,7 +868,7 @@ impl AppConfig {
         }
     }
 
-    /// Row 1 under BUA Dive in sidebar: model name + reasoning effort (e.g. "Gemini Helium · Low").
+    /// Row 1 under Hacker Dive in sidebar: model name + reasoning effort (e.g. "Gemini Helium · Low").
     pub fn model_effort_label(&self) -> String {
         let model_name = self.model_display_name();
         if self.model.contains("orchestrator") || self.provider.is_byok() {

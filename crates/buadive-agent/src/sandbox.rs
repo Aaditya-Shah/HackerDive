@@ -206,7 +206,7 @@ pub async fn run_sandbox_deterministic_tests(
             .executor
             .execute(
                 "type_text",
-                &serde_json::json!({ "id": eid, "text": "BUADive Fast", "clear": true }),
+                &serde_json::json!({ "id": eid, "text": "HackerDive Fast", "clear": true }),
                 Some(&current_snap),
                 cfg,
             )
@@ -247,7 +247,7 @@ pub async fn run_sandbox_deterministic_tests(
 
     tokio::time::sleep(Duration::from_millis(120)).await;
     let st = sandbox.state();
-    let passed = st.submitted_text == "BUADive Fast" && st.turbo_enabled && st.counter >= 1;
+    let passed = st.submitted_text == "HackerDive Fast" && st.turbo_enabled && st.counter >= 1;
     results.push(TestCaseResult {
         name: "Sandbox Native UIA Execution (Type + Submit + Toggle + Click)".into(),
         mode: TestMode::Sandbox,

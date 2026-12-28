@@ -55,7 +55,7 @@ pub struct LiveStatus {
     pub tool_text: String,
     /// Expanded Row 3 log: recent tool calls with timings in this session
     pub tool_history: Vec<String>,
-    /// Row 4 in Dynamic Notch: latest response / answer transcript from BUADive
+    /// Row 4 in Dynamic Notch: latest response / answer transcript from HackerDive
     pub output_text: String,
     /// Timestamp when `output_text` was last updated (keeps notch gently open to read responses)
     pub output_updated_at: Option<Instant>,
@@ -710,7 +710,7 @@ impl AgentHarness {
                     log("Resuming task", &input.text);
                     let mut window_note = String::new();
                     if let Some(win) = old.window {
-                        // Never auto-refocus BUA Dive's own companion window when resuming a task!
+                        // Never auto-refocus Hacker Dive's own companion window when resuming a task!
                         if !buadive_uia::is_self_window(&win) {
                             window_note = format!("Previously active window: {} ({}).", win.title, win.process_name);
                             // Check identity before restoring focus. A handle may have been recycled.
@@ -5332,7 +5332,7 @@ fn retry_initial_turn(diag: &FailureDiagnosis, attempts: u8, round: usize, dispa
 #[test]
 fn rejects_zero_action_hallucinated_done_for_action_goals() {
     assert!(should_reject_unexecuted_done(
-        "Open https://github.com/AliSharjeell/BUADive, scroll down 600px, click the Issues tab, then click Code",
+        "Open https://github.com/example/project, scroll down 600px, click the Issues tab, then click Code",
         "Scrolled down and back up, opened Issues, then returned to Code."
     ));
     assert!(should_reject_unexecuted_done(

@@ -132,7 +132,7 @@ unsafe extern "system" fn sandbox_wnd_proc(
 fn create_sandbox_window() -> Result<HWND> {
     unsafe {
         let hinstance = GetModuleHandleW(None)?;
-        let class_name = w!("BUADiveSandboxWindowClass");
+        let class_name = w!("HackerDiveSandboxWindowClass");
         let wc = WNDCLASSW {
             style: CS_HREDRAW | CS_VREDRAW,
             lpfnWndProc: Some(sandbox_wnd_proc),
@@ -145,7 +145,7 @@ fn create_sandbox_window() -> Result<HWND> {
         let hwnd = CreateWindowExW(
             Default::default(),
             class_name,
-            w!("BUADive Sandbox Target"),
+            w!("HackerDive Sandbox Target"),
             WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
             180,
             180,

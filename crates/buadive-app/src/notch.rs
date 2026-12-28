@@ -45,7 +45,7 @@ const EXPAND_LINE_H: f32 = 15.5;
 const EXPAND_PAD_BOT: f32 = 10.0;
 const MAX_EXPAND_LINES: usize = 7;
 
-/// Keep notch gently visible for 14s after BUADive finishes answering so the user can read Output!
+/// Keep notch gently visible for 14s after HackerDive finishes answering so the user can read Output!
 const OUTPUT_HOLD_SECS: u64 = 14;
 
 static LENS_REV: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);

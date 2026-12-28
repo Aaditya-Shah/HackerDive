@@ -98,6 +98,12 @@ impl ProviderCapabilities {
                 supports_sidecar_compaction: true,
                 supports_persistent_session: true,
             },
+            // One request at a time on a home computer: no side jobs that slow the main turn.
+            ProviderKind::Local => Self {
+                supports_streaming_actions: true,
+                supports_sidecar_compaction: false,
+                supports_persistent_session: true,
+            },
             ProviderKind::Grok | ProviderKind::Pi => Self {
                 supports_streaming_actions: false,
                 supports_sidecar_compaction: false,

@@ -678,8 +678,8 @@ mod tests {
                 },
                 WindowInfo {
                     hwnd: 99,
-                    title: "BUA Dive".into(),
-                    process_name: "buadive.exe".into(),
+                    title: "Hacker Dive".into(),
+                    process_name: "hackerdive.exe".into(),
                     ..Default::default()
                 },
             ],
@@ -703,7 +703,7 @@ mod tests {
             ..Default::default()
         };
         let prompt = snap.to_compact_prompt(50);
-        assert!(!prompt.contains("\"BUA Dive\""));
+        assert!(!prompt.contains("\"Hacker Dive\""));
         assert!(prompt.contains("TABS: [\"WhatsApp\", \"*ACTIVE* (39) lofi music\"]"));
         assert!(crate::score_browser_tab_match("WhatsApp", &["whatsapp".into()]) >= 90);
         assert!(crate::score_browser_tab_match("(39) lofi music", &["lofi music".into()]) >= 70);

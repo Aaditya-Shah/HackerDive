@@ -765,10 +765,10 @@ pub fn score_browser_tab_match(tab_title: &str, queries: &[String]) -> usize {
 }
 
 pub fn is_self_process(process_name: &str) -> bool {
-    matches!(process_name.trim().to_ascii_lowercase().as_str(), "buadive.exe" | "buadive" | "bua dive")
+    matches!(process_name.trim().to_ascii_lowercase().as_str(), "hackerdive.exe" | "hackerdive" | "hacker dive")
 }
 
-/// Returns true for any window belonging to BUA Dive itself (`buadive.exe`, companion window,
+/// Returns true for any window belonging to Hacker Dive itself (`hackerdive.exe`, companion window,
 /// Dynamic Notch, ghost cursor, or annotation overlay) so the agent NEVER targets or focuses itself.
 pub fn is_self_window(info: &WindowInfo) -> bool {
     if is_self_process(&info.process_name) {
@@ -777,8 +777,8 @@ pub fn is_self_window(info: &WindowInfo) -> bool {
     let title_low = info.title.trim().to_ascii_lowercase();
     matches!(
         title_low.as_str(),
-        "bua dive"
-            | "buadive"
+        "hacker dive"
+            | "hackerdive"
             | "buadive cursor"
             | "buadive dynamic notch"
             | "buadive annotations"

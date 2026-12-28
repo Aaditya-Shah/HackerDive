@@ -117,7 +117,7 @@ fn run_overlay_loop(
     _human_override: bool,
 ) -> Result<()> {
     let font = inter(true);
-    let panel = Panel::new("BUADiveCursorOverlayClass", "BUADive Cursor")?;
+    let panel = Panel::new("HackerDiveCursorOverlayClass", "HackerDive Cursor")?;
     let mut motion: Option<Motion> = None;
     let mut visible = false;
     let mut next_frame = Instant::now();

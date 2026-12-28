@@ -1,0 +1,30 @@
+# Hacker Dive: handoff (stage 1, 2026-12-28)
+
+Hacker Dive is a fork of [BUA Dive](https://github.com/AliSharjeell/BUADive) by Ali Sharjeel (MIT; see LICENSE).
+Stage 1 adds a built-in AI engine so the agent works with no account or API key.
+
+## Done in stage 1
+- Renamed to Hacker Dive: exe `hackerdive.exe`, window titles, paths (`%APPDATA%\HackerDive`, `%LOCALAPPDATA%\HackerDive`), new logo (`assets/logo.png`, `assets/cursor.png`), About page with developer links, updater points at `Aaditya-Shah/HackerDive`.
+- New provider `ProviderKind::Local` ("Built-in"), now the default. It speaks the OpenAI chat format to a bundled llama.cpp server on 127.0.0.1 (random port + random key), strips screenshots for text-only models, uses JSON-grammar output (`response_format: json_object`) so small models can't send broken plans, turns thinking off at Low effort, and uses a 10-minute idle timeout. Code: `crates/buadive-providers/src/byok.rs` (`send_local`, `local_body`).
+- `crates/hackerdive-local`: Hugging Face search and file listing (`hf.rs`), GGUF name parsing (quant, split parts, mmproj, params), fit estimate vs RAM/VRAM (`fit.rs`, `hardware.rs` uses DXGI on Windows), downloads with resume, retries, disk-space check and SHA-256 check against the Hub's LFS ids (`library.rs`), import of an existing .gguf, delete, engine process manager with Windows job object so the engine dies with the app (`engine.rs`), curated picks (`catalog.rs`).
+- `crates/hackerdive-ui`: Models page (Active model, Downloads, On this PC, Get models with search + repo builds + Recommended, Engine settings, HF token). Renders headlessly: `cargo run -p hackerdive-ui --bin hd-ui-preview -- out_dir` (made-up demo data).
+- Companion window: new "Models" nav item, Settings → Model shows "Open Models" for Built-in, welcome screen "Use a built-in model" button (downloads the starter that fits), Settings → About.
+- CLI: `hackerdive models list | search | files | pull owner/repo[:QUANT] | rm KEY | ask "text"`.
+- Installer copies the `engine` folder next to the app.
+
+## How the Windows zip is built (from Linux)
+- App: `cargo build --release -p buadive-app --bin hackerdive --target x86_64-pc-windows-gnu` (mingw-w64).
+- Engine: llama.cpp tag v1.2.0 cross-built with mingw: `-DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON -DGGML_VULKAN=ON -DBUILD_SHARED_LIBS=ON`, a compat header for `THREAD_POWER_THROTTLING_STATE`, Vulkan headers from KhronosGroup/Vulkan-Headers and a `libvulkan-1.a` made with dlltool. `llama-server.exe` is renamed `engine\hd-engine.exe`; ship all its DLLs plus libgcc_s_seh-1, libstdc++-6, libgomp-1, libwinpthread-1.
+- GitHub Actions on this account currently won't start jobs (billing / spending limit), so CI didn't run.
+
+## Not tested yet (do these first)
+1. Run on a real Windows PC: open Models, download Qwen2.5-VL 3B or Qwen3-VL 4B, press Load now, run a task.
+2. Check the Vulkan GPU path loads on NVIDIA/AMD/Intel (engine log: `%LOCALAPPDATA%\HackerDive\engine.log`).
+3. Confirm the curated repos in `catalog.rs` exist on Hugging Face (Qwen3-VL ggml-org repos especially); search works regardless.
+4. macOS: code paths compile only on Windows here; mac needs a bundled engine in `Contents/Resources/engine` or `brew install llama.cpp`.
+
+## Stage 2 ideas
+- CUDA engine build for NVIDIA speed (needs a Windows/Linux CUDA toolchain).
+- Model picker on the notch; per-task model switching; speed (tokens/s) shown after loading.
+- Signed installer and a GitHub release workflow once Actions works.
+- Rename internal crates `buadive-*` to `hackerdive-*`.

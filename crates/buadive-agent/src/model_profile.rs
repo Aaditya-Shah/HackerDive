@@ -56,12 +56,12 @@ impl ModelPromptProfile {
             };
         }
 
-        if m.contains("qwen") || m.contains("llava") || m.contains("internvl") || m.contains("local") || m.contains("ollama") {
+        if matches!(provider, ProviderKind::Local) || m.contains("qwen") || m.contains("llava") || m.contains("internvl") || m.contains("local") || m.contains("ollama") {
             return Self {
                 family: ModelFamily::LocalVlm,
                 label: "Local VLM",
                 prefer_set_of_mark: true,
-                addendum: "\n[PROFILE: LOCAL VLM]\n- Emit ONE short JSON action object only. Prefer UIA `id` or Set-of-Mark `number` (`{\"tool\":\"click\",\"args\":{\"number\":3}}`) over raw x/y guesses.",
+                addendum: "\n[PROFILE: LOCAL VLM]\n- Emit ONE short JSON object only, exactly in the format above. No prose.\n- Prefer UIA `id` or Set-of-Mark `number` (`{\"tool\":\"click\",\"args\":{\"number\":3}}`) over raw x/y guesses.\n- Plan at most 3 steps per reply, then look again.\n- If the goal is already met, reply {\"done\":\"what you did\"}.",
             };
         }
 

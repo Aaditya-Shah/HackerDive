@@ -47,12 +47,12 @@ const REQUIRED: [&str; 6] = [TRANSCRIBE_LIB, ONNX_LIB, "libggml.dylib", "libggml
 
 pub fn folder() -> Result<PathBuf> {
     Ok(buadive_core::paths::local_data_root().context("Missing local application folder")?
-        .join("BUADive-Computer").join("voice-0.6"))
+        .join("HackerDive").join("voice-0.6"))
 }
 
 pub fn models_folder() -> Result<PathBuf> {
     Ok(buadive_core::paths::local_data_root().context("Missing local application folder")?
-        .join("BUADive-Computer").join("models"))
+        .join("HackerDive").join("models"))
 }
 
 pub fn configure(cfg: &mut VoiceConfig, dir: &Path, model: SpeechModel) {

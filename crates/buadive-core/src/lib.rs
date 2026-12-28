@@ -14,7 +14,7 @@ pub use app_command::AppCommand;
 pub use app_notes::{sanitize_note_line, AppNoteEntry, AppNotesStore};
 pub use config::{
     default_excluded_apps, find_moonshine_medium, is_excluded_app, moonshine_medium_installed,
-    AppConfig, ByokConfig, HotkeyConfig, NotchMode, ProviderKind, ReasoningEffort, SpeechModel,
+    AppConfig, ByokConfig, LocalConfig, HotkeyConfig, NotchMode, ProviderKind, ReasoningEffort, SpeechModel,
     VoiceConfig, VoiceFeedbackMode,
 };
 pub use memory::{MemoryHit, MemoryStore, RecentVisit};

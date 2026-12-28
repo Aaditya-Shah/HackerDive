@@ -27,7 +27,7 @@ pub struct RecentVisit {
     pub process_name: String,
 }
 
-/// Persistent human-readable Markdown memory & scratchpad store (`%APPDATA%\BUADive-Computer\memory\`).
+/// Persistent human-readable Markdown memory & scratchpad store (`%APPDATA%\HackerDive\memory\`).
 ///
 /// Maintains:
 /// - `scratchpad.md`: active working context, pending messages/drafts, multi-task state (deduplicated by heading)
@@ -73,14 +73,14 @@ impl MemoryStore {
         if !scratch.exists() {
             fs::write(
                 &scratch,
-                "# BUADive Working Scratchpad\n\nActive tasks, drafts, and mid-task context.\n",
+                "# HackerDive Working Scratchpad\n\nActive tasks, drafts, and mid-task context.\n",
             )?;
         }
         let mem = self.root.join("memory.md");
         if !mem.exists() {
             fs::write(
                 &mem,
-                "# BUADive Long-Term Memory\n\nSaved facts, messages, people, and notes across sessions.\n",
+                "# HackerDive Long-Term Memory\n\nSaved facts, messages, people, and notes across sessions.\n",
             )?;
         }
         Ok(())
@@ -282,8 +282,8 @@ impl MemoryStore {
         let proc_low = process_name.trim().to_ascii_lowercase();
         let win_trim = window_title.trim();
         let tab_trim = tab_title.trim();
-        if matches!(proc_low.as_str(), "buadive.exe" | "buadive" | "bua dive")
-            || win_trim.eq_ignore_ascii_case("bua dive")
+        if matches!(proc_low.as_str(), "hackerdive.exe" | "hackerdive" | "hacker dive")
+            || win_trim.eq_ignore_ascii_case("hacker dive")
             || (tab_trim.is_empty() && win_trim.is_empty() && url.is_none())
         {
             return;
@@ -366,7 +366,7 @@ impl MemoryStore {
     }
 
     /// Looks up recently observed tab titles matching a site name, domain, or keyword
-    /// (e.g. `"youtube"` -> `["(39) lofi music"]`, `"github"` -> `["AliSharjeell/BUADive..."]`),
+    /// (e.g. `"youtube"` -> `["(39) lofi music"]`, `"github"` -> `["example/project..."]`),
     /// newest first, so `switch_tab` finds existing tabs even when the tab title omits the brand name!
     pub fn lookup_recent_tab_titles(&self, query: &str) -> Vec<String> {
         let q = query.trim().to_ascii_lowercase();
@@ -413,7 +413,7 @@ impl MemoryStore {
             let blocks = split_markdown_blocks(&scratch);
             let mut active: Vec<String> = blocks
                 .into_iter()
-                .filter(|(h, b)| !h.starts_with("# BUADive") && !b.trim().is_empty())
+                .filter(|(h, b)| !h.starts_with("# HackerDive") && !b.trim().is_empty())
                 .rev()
                 .take(4)
                 .map(|(h, b)| {
@@ -720,7 +720,7 @@ mod tests {
             "Main: (39) lofi music - YouTube",
             "Dia.exe",
         );
-        store.record_visit(None, "BUA Dive", "BUA Dive", "buadive.exe");
+        store.record_visit(None, "Hacker Dive", "Hacker Dive", "hackerdive.exe");
 
         let yt_tabs = store.lookup_recent_tab_titles("youtube");
         assert!(yt_tabs.iter().any(|t| t == "(39) lofi music"));
@@ -731,7 +731,7 @@ mod tests {
         assert!(ctx2.contains("[RECENT TABS & APPS"));
         assert!(ctx2.contains("web.whatsapp.com"));
         assert!(ctx2.contains("(39) lofi music"));
-        assert!(!ctx2.contains("BUA Dive"));
+        assert!(!ctx2.contains("Hacker Dive"));
 
         // Verify clear_all wipes scratchpad, long-term memory, session log, notes, and recent tabs!
         store.save("note", "Project Ideas", "Some saved topic note").unwrap();

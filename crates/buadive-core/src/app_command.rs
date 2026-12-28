@@ -1,4 +1,4 @@
-//! Spoken or typed commands that control BUA Dive itself, in English and Indonesian.
+//! Spoken or typed commands that control Hacker Dive itself, in English and Indonesian.
 //!
 //! Only an utterance made up entirely of known commands and polite filler matches, so "stop
 //! listening to music" and "hide the notch and open YouTube" still go to the model.
@@ -79,9 +79,9 @@ static PHRASES: LazyLock<Vec<(String, AppCommand)>> = LazyLock::new(|| {
     add(ShowNotch, &["buka"], &exact, "");
 
     add(OpenWindow, &["open", "show", "show me"],
-        &["bua dive", "buadive", "your window", "your settings", "the app window", "bua dive settings"], "");
+        &["hacker dive", "hackerdive", "your window", "your settings", "the app window", "bua dive settings"], "");
     add(OpenWindow, &["buka", "tampilkan"],
-        &["bua dive", "buadive", "aplikasi bua dive", "jendela bua dive", "jendela aplikasi", "pengaturan bua dive"], "");
+        &["hacker dive", "hackerdive", "aplikasi bua dive", "jendela bua dive", "jendela aplikasi", "pengaturan bua dive"], "");
     out
 });
 
@@ -89,7 +89,7 @@ const LEADING: &[&str] = &[
     "hey", "ok", "okay", "oh", "alright", "so", "now", "please", "just", "also", "and", "then",
     "can you", "could you", "would you", "will you", "you can", "you could", "go ahead and",
     "i want you to", "i need you to", "id like you to", "i would like you to", "i want the app to",
-    "ask the app to", "tell the app to", "have the app", "make the app", "buadive", "bua dive",
+    "ask the app to", "tell the app to", "have the app", "make the app", "hackerdive", "hacker dive",
     "oke", "eh", "tolong", "ayo", "coba", "dan", "lalu", "terus", "kemudian", "sekalian", "sekarang",
     "bisa", "bisakah", "kamu", "bisa kamu", "bisakah kamu", "kamu bisa", "saya mau kamu", "aku mau kamu",
     "minta aplikasinya", "suruh aplikasinya", "minta aplikasi", "suruh aplikasi",
@@ -186,7 +186,7 @@ mod tests {
             ("Unhide the nutch.", vec![ShowNotch]),
             ("Bring the notch back", vec![ShowNotch]),
             ("Show the notch again.", vec![ShowNotch]),
-            ("Open BUA Dive.", vec![OpenWindow]),
+            ("Open Hacker Dive.", vec![OpenWindow]),
             ("Could you ask the app to stop listening and hide the notch?", vec![StopListening, HideNotch]),
             ("Stop listening and hide the note.", vec![StopListening, HideNotch]),
             ("Hide the notch, then stop listening", vec![HideNotch, StopListening]),

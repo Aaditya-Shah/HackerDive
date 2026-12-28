@@ -88,7 +88,7 @@ pub fn upsert_mcp_config(path: &Path, exe_path: &Path, dry_run: bool) -> Result<
         .ok_or_else(|| anyhow!("'mcpServers' in {} is not a JSON object", path.display()))?;
 
     servers_obj.insert(
-        "buadive".to_string(),
+        "hackerdive".to_string(),
         json!({
             "command": exe_path.to_string_lossy(),
             "args": ["mcp"]
@@ -112,7 +112,7 @@ pub fn run_connect(client_arg: &str, dry_run: bool) -> Result<()> {
         .or_else(|| std::env::var_os("HOME"))
         .map(PathBuf::from)
         .ok_or_else(|| anyhow!("Could not determine home directory (USERPROFILE/HOME unset)"))?;
-    let exe = std::env::current_exe().context("Could not locate buadive.exe")?;
+    let exe = std::env::current_exe().context("Could not locate hackerdive.exe")?;
     let clients = McpClient::from_str_loose(client_arg)?;
 
     for client in clients {
@@ -120,7 +120,7 @@ pub fn run_connect(client_arg: &str, dry_run: bool) -> Result<()> {
         let preview = upsert_mcp_config(&cfg_path, &exe, dry_run)?;
         if dry_run {
             println!(
-                "[dry-run] Would register BUA Dive MCP in {} ({}):\n{}\n",
+                "[dry-run] Would register Hacker Dive MCP in {} ({}):\n{}\n",
                 client.label(),
                 cfg_path.display(),
                 preview
@@ -153,7 +153,7 @@ mod tests {
         )
         .unwrap();
 
-        let exe = PathBuf::from(r"C:\Program Files\BUA Dive\buadive.exe");
+        let exe = PathBuf::from(r"C:\Program Files\Hacker Dive\hackerdive.exe");
         // Dry-run leaves disk untouched
         let dry = upsert_mcp_config(&cfg, &exe, true).unwrap();
         assert!(dry.contains("\"buadive\""));
@@ -166,7 +166,7 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(&cfg).unwrap()).unwrap();
         assert_eq!(written["theme"], "dark");
         assert_eq!(written["mcpServers"]["other"]["command"], "node");
-        assert_eq!(written["mcpServers"]["buadive"]["args"], json!(["mcp"]));
+        assert_eq!(written["mcpServers"]["hackerdive"]["args"], json!(["mcp"]));
 
         let _ = std::fs::remove_dir_all(dir);
     }

@@ -151,7 +151,7 @@ pub async fn setup(kind: &ProviderKind, installed: bool, id: Option<buadive_core
             install_package(id).await?;
             ensure!(
                 resolve_executable(command).is_some(),
-                "Installed. Restart BUA Dive to find it."
+                "Installed. Restart Hacker Dive to find it."
             );
             return Ok(format!(
                 "{} installed. Choose Sign in to connect your account.",
@@ -212,7 +212,7 @@ async fn account_window(
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
     let dir = std::env::temp_dir().join(format!("buadive-account-{}", buadive_core::Uuid::new_v4()));
     std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
-    let (script, status) = (dir.join("BUA Dive account.command"), dir.join("status"));
+    let (script, status) = (dir.join("Hacker Dive account.command"), dir.join("status"));
     std::fs::write(&script, account_script(&path, &args, &env, &status))?;
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700))?;
     let opened = tokio::process::Command::new("/usr/bin/open").args(["-a", "Terminal"]).arg(&script).status().await?;

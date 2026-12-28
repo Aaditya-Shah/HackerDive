@@ -251,7 +251,7 @@ impl RunTrace {
 
     pub fn to_markdown(&self) -> String {
         let mut out = format!(
-            "# BUA Dive Run Trace\n\n- **Run ID**: `{}`\n- **Goal**: {}\n- **Model**: `{} / {} ({})`\n- **Started**: `{}`\n",
+            "# Hacker Dive Run Trace\n\n- **Run ID**: `{}`\n- **Goal**: {}\n- **Model**: `{} / {} ({})`\n- **Started**: `{}`\n",
             self.run_id,
             self.goal,
             self.provider,

@@ -23,6 +23,8 @@ struct ByokSession {
 /// Anthropic, and Gemini REST APIs.
 pub struct WarmByokClient {
     http: reqwest::Client,
+    /// The built-in engine can think for minutes on a slow CPU before the first byte.
+    local_http: reqwest::Client,
     sessions: Arc<Mutex<HashMap<ProviderKind, ByokSession>>>,
     cancel_notify: Arc<Notify>,
 }
@@ -36,6 +38,8 @@ impl Default for WarmByokClient {
 /// How long a provider may go without sending a byte before the request fails.
 /// An idle limit, not a total one, so a long reply that keeps streaming is never cut off.
 const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+/// A CPU-only model reads a long screen description before it writes anything.
+const LOCAL_IDLE_TIMEOUT: Duration = Duration::from_secs(600);
 
 impl WarmByokClient {
     pub fn new() -> Self {
@@ -51,8 +55,15 @@ impl WarmByokClient {
             .read_timeout(idle)
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
+        let local_http = reqwest::Client::builder()
+            .no_proxy()
+            .connect_timeout(Duration::from_secs(5))
+            .read_timeout(LOCAL_IDLE_TIMEOUT)
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new());
         Self {
             http,
+            local_http,
             sessions: Arc::new(Mutex::new(HashMap::new())),
             cancel_notify: Arc::new(Notify::new()),
         }
@@ -90,6 +101,7 @@ impl WarmByokClient {
             ProviderKind::OpenAiByok => self.send_openai(byok, &req, &empty, None).await?,
             ProviderKind::AnthropicByok => self.send_anthropic(byok, &req, &empty, None).await?,
             ProviderKind::GeminiByok => self.send_gemini(byok, &req, &empty, None).await?,
+            ProviderKind::Local => self.send_local(&req, &empty, None).await?,
             _ => return Err(anyhow!("not a BYOK provider")),
         };
         Ok(raw_text.trim().to_string())
@@ -128,6 +140,7 @@ impl WarmByokClient {
                 ProviderKind::GeminiByok => {
                     self.send_gemini(byok, req, &history, delta_tx.as_ref()).await
                 }
+                ProviderKind::Local => self.send_local(req, &history, delta_tx.as_ref()).await,
                 _ => Err(anyhow!("not a BYOK provider")),
             }
         };
@@ -224,6 +237,31 @@ impl WarmByokClient {
             .await?;
         let resp = ensure_success(resp, key).await?;
 
+        read_sse_or_json(resp, SseVendor::OpenAi, delta_tx).await
+    }
+
+    /// Hacker Dive's built-in engine: starts the downloaded model if needed, then speaks the
+    /// OpenAI chat format to it on 127.0.0.1. No account, key or internet needed.
+    async fn send_local(
+        &self,
+        req: &TurnRequest,
+        history: &[(String, String)],
+        delta_tx: Option<&mpsc::UnboundedSender<TurnDelta>>,
+    ) -> Result<(String, String)> {
+        let settings = hackerdive_local::settings();
+        let ep = hackerdive_local::hub()
+            .endpoint(&req.model, &hackerdive_local::current_engine_settings())
+            .await?;
+        let body = local_body(req, history, ep.vision, settings.strict_json);
+        let resp = self
+            .local_http
+            .post(format!("{}/chat/completions", ep.base_url))
+            .bearer_auth(&ep.api_key)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| anyhow!("The built-in engine didn't answer: {e}"))?;
+        let resp = ensure_success(resp, &ep.api_key).await?;
         read_sse_or_json(resp, SseVendor::OpenAi, delta_tx).await
     }
 
@@ -455,6 +493,54 @@ enum SseVendor {
     OpenAi,
     Anthropic,
     Gemini,
+}
+
+/// Request body for the built-in engine (llama.cpp's OpenAI-compatible server).
+fn local_body(req: &TurnRequest, history: &[(String, String)], vision: bool, strict_json: bool) -> Value {
+    let mut messages: Vec<Value> = Vec::with_capacity(history.len() * 2 + 2);
+    if !req.system_prompt.is_empty() {
+        messages.push(json!({ "role": "system", "content": req.system_prompt }));
+    }
+    for (u, a) in history {
+        messages.push(json!({ "role": "user", "content": u }));
+        messages.push(json!({ "role": "assistant", "content": a }));
+    }
+    if req.images.is_empty() || !vision {
+        let mut prompt = req.prompt.clone();
+        if !req.images.is_empty() {
+            prompt.push_str(
+                "\n\n(A screenshot was taken but this model can't see images. Use the element list and text above. \
+                 If you truly need to see the screen, say so in done.)",
+            );
+        }
+        messages.push(json!({ "role": "user", "content": prompt }));
+    } else {
+        let mut parts = vec![json!({ "type": "text", "text": req.prompt })];
+        for img in &req.images {
+            parts.push(json!({
+                "type": "image_url",
+                "image_url": { "url": format!("data:{};base64,{}", img.mime_type, img.base64_data) }
+            }));
+        }
+        messages.push(json!({ "role": "user", "content": parts }));
+    }
+    let thinking = req.effort != ReasoningEffort::Low;
+    let mut body = json!({
+        "model": "hackerdive-local",
+        "messages": messages,
+        "stream": true,
+        "temperature": 0.1,
+        "top_p": 0.9,
+        "max_tokens": if thinking { 4096 } else { 1536 },
+        "cache_prompt": true,
+        "chat_template_kwargs": { "enable_thinking": thinking },
+    });
+    // Grammar-constrained output: small models can't send broken JSON. Thinking models are left
+    // free so their reasoning isn't forced into the grammar.
+    if strict_json && !thinking {
+        body["response_format"] = json!({ "type": "json_object" });
+    }
+    body
 }
 
 async fn read_sse_or_json(

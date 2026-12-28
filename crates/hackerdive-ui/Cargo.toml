@@ -1,0 +1,18 @@
+[package]
+name = "hackerdive-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Hacker Dive's Models page (Hugging Face browser, downloads, built-in engine controls)"
+
+[dependencies]
+anyhow.workspace = true
+buadive-core.workspace = true
+hackerdive-local.workspace = true
+rune.workspace = true
+rune-kit.workspace = true
+rune-theme-opencode.workspace = true
+
+[[bin]]
+name = "hd-ui-preview"
+path = "src/bin/preview.rs"
