@@ -35,6 +35,23 @@ impl ModelsHost for Demo {
     fn load_model(&mut self) {}
     fn unload_model(&mut self) {}
     fn import_model(&mut self) {}
+    fn voice_rows(&self) -> Vec<hackerdive_ui::VoiceRow> {
+        let r = |t: &str, l: &str, q: &str, mb, inst, act| hackerdive_ui::VoiceRow {
+            title: t.into(), langs: l.into(), quant: q.into(), size_mb: mb, installed: inst, active: act, selected: act,
+        };
+        vec![
+            r("Cohere Transcribe 2 Nano", "Cohere 2 (14 lang)", "Q4_K_M", 412, true, true),
+            r("Moonshine Medium", "Moonshine (EN)", "Q8_0", 282, true, false),
+            r("GigaAM", "GigaAM (RU)", "Q8_0", 238, false, false),
+            r("Qwen3 ASR", "Qwen3 (30 lang)", "Q4_K_M", 620, false, false),
+        ]
+    }
+    fn voice_busy(&self) -> Option<u8> { None }
+    fn voice_use(&mut self, _: usize) {}
+    fn voice_download(&mut self, _: usize) {}
+    fn voice_delete(&mut self, _: usize) {}
+    fn talk_back(&self) -> bool { true }
+    fn set_talk_back(&mut self, _: bool) {}
 }
 
 const GB: u64 = 1 << 30;
@@ -95,7 +112,7 @@ fn demo() -> Demo {
             models_dir: r"C:\Users\demo\AppData\Local\HackerDive\models".into(),
             disk_used: 12 * GB + 600 * MB,
         },
-        local: LocalConfig::default(),
+        local: LocalConfig { fallback: vec![buadive_core::ProviderKind::GeminiByok, buadive_core::ProviderKind::Codex], ..LocalConfig::default() },
         active: Some("ggml-org/Qwen3-VL-8B-Instruct-GGUF:Q4_K_M".into()),
     }
 }
@@ -110,7 +127,7 @@ fn main() -> anyhow::Result<()> {
     std::fs::create_dir_all(&out)?;
     let size = (1180.0, 1500.0);
 
-    hackerdive_ui::render::render_png(demo(), view, size, 1.0, &format!("{out}/models-home.png"))?;
+    hackerdive_ui::render::render_png(demo(), view, (1180.0, 3400.0), 1.0, &format!("{out}/models-home.png"))?;
 
     let mut repo = demo();
     repo.hv.jobs.clear();

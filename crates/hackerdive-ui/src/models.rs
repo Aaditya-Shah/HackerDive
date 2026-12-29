@@ -1,7 +1,7 @@
 //! The Models page: pick, download, run and delete open models from Hugging Face.
 
 use crate::theme::*;
-use buadive_core::LocalConfig;
+use buadive_core::{LocalConfig, ProviderKind};
 use hackerdive_local::catalog::{self, Pick};
 use hackerdive_local::engine::EngineState;
 use hackerdive_local::fit::{self, FitLevel};
@@ -98,6 +98,27 @@ pub trait ModelsHost: 'static {
     fn load_model(&mut self);
     fn unload_model(&mut self);
     fn import_model(&mut self);
+    /// Speech-to-text models, in the same order as the voice crate's list.
+    fn voice_rows(&self) -> Vec<VoiceRow>;
+    /// Download progress of a voice model, if one is downloading.
+    fn voice_busy(&self) -> Option<u8>;
+    fn voice_use(&mut self, idx: usize);
+    fn voice_download(&mut self, idx: usize);
+    fn voice_delete(&mut self, idx: usize);
+    /// Speak a short summary when a task ends.
+    fn talk_back(&self) -> bool;
+    fn set_talk_back(&mut self, on: bool);
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct VoiceRow {
+    pub title: String,
+    pub langs: String,
+    pub quant: String,
+    pub size_mb: u64,
+    pub installed: bool,
+    pub active: bool,
+    pub selected: bool,
 }
 
 pub fn page<S: ModelsHost>(s: &S, k: &Kit) -> El {
@@ -118,6 +139,8 @@ pub fn page<S: ModelsHost>(s: &S, k: &Kit) -> El {
     }
     body = body.child(installed_card(s, &hv, k));
     body = body.child(discover_card(s, &hv, k));
+    body = body.child(voice_card(s, k));
+    body = body.child(helpers_card(s, k));
     body = body.child(settings_card(s, k));
     col()
         .w_full()
@@ -615,6 +638,18 @@ fn discover_card<S: ModelsHost>(s: &S, hv: &HubView, k: &Kit) -> El {
             c = c.child(list);
         }
         None => {
+            c = c.child(
+                row()
+                    .gap(8.0)
+                    .items_center()
+                    .child(label("Screen agents"))
+                    .child(small("2B models trained only to click, type, drag and scroll. One click opens them.", text_dim())),
+            );
+            let mut agents = row().w_full().flex_wrap().gap(8.0);
+            for p in catalog::SCREEN_AGENTS {
+                agents = agents.child(pick_tile(s, hv, p, false));
+            }
+            c = c.child(agents);
             c = c.child(label("Suggested for computer control"));
             let starter = catalog::starter_for(&hv.hardware);
             let mut grid = row().w_full().flex_wrap().gap(8.0);
@@ -656,6 +691,9 @@ fn pick_tile<S: ModelsHost>(s: &S, hv: &HubView, p: &'static Pick, starter: bool
         )
         .child(small(p.blurb, text_dim()).wrap());
     let mut meta = row().gap(6.0).items_center().flex_wrap();
+    if catalog::SCREEN_AGENTS.iter().any(|a| a.repo == p.repo) {
+        meta = meta.child(pill("Screen agent", accent()));
+    }
     meta = meta.child(pill(if p.vision { "Sees screen" } else { "Text only" }, if p.vision { info() } else { text_muted() }));
     if let Some(e) = est {
         meta = meta.child(small(format!("~{} · {}", fmt_bytes(e.needed), e.label), fit_color(e.level)));
@@ -994,4 +1032,176 @@ fn toggle<S: ModelsHost>(title: &str, sub: &str, on: bool, key: &'static str, f:
                 .child(small(sub.to_string(), text_dim()).wrap()),
         )
         .child(Switch::new(on).key(key).label(title).hide_label().track_on_color(accent()).on_toggle(f).build(k))
+}
+
+fn voice_card<S: ModelsHost>(s: &S, k: &Kit) -> El {
+    let rows = s.voice_rows();
+    let busy = s.voice_busy();
+    let mut list = col().w_full().gap(6.0);
+    for (i, v) in rows.iter().enumerate() {
+        let mut actions = row().gap(6.0).items_center();
+        if v.active {
+            actions = actions.child(pill("In use", accent()));
+        } else if v.installed {
+            actions = actions.child(
+                Button::new("Use")
+                    .variant(ButtonVariant::Contrast)
+                    .control_size(ControlSize::Small)
+                    .disabled(busy.is_some())
+                    .on_press(move |s: &mut S| s.voice_use(i))
+                    .build(k)
+                    .key(format!("hd-voice-use-{i}")),
+            );
+        } else if busy.is_some() && v.selected {
+            actions = actions.child(small(format!("Downloading {}%", busy.unwrap_or(0)), info()));
+        } else {
+            actions = actions.child(
+                Button::new(format!("Download {} MB", v.size_mb))
+                    .variant(ButtonVariant::Neutral)
+                    .control_size(ControlSize::Small)
+                    .disabled(busy.is_some())
+                    .on_press(move |s: &mut S| s.voice_download(i))
+                    .build(k)
+                    .key(format!("hd-voice-dl-{i}")),
+            );
+        }
+        if v.installed {
+            actions = actions.child(
+                Button::new("Delete")
+                    .variant(ButtonVariant::GhostMuted)
+                    .control_size(ControlSize::Small)
+                    .disabled(busy.is_some())
+                    .on_press(move |s: &mut S| s.voice_delete(i))
+                    .build(k)
+                    .key(format!("hd-voice-del-{i}")),
+            );
+        }
+        list = list.child(
+            row()
+                .key(format!("hd-voice-{i}"))
+                .w_full()
+                .px(12.0)
+                .py(10.0)
+                .gap(10.0)
+                .items_center()
+                .radius(10.0)
+                .fill(bg_code())
+                .border(1.0, if v.active { accent().alpha(0.55) } else { border_subtle() })
+                .child(
+                    col()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .gap(2.0)
+                        .child(text(v.title.clone()).font(inter(13.0, 600.0).lh(16.0)).color(text_primary()))
+                        .child(small(format!("{} · {} · {} MB", v.langs, v.quant, v.size_mb), text_dim())),
+                )
+                .child(actions),
+        );
+    }
+    let content = col()
+        .w_full()
+        .gap(12.0)
+        .child(list)
+        .child(toggle(
+            "Talk back",
+            "Hacker Dive says a short summary out loud when it finishes or gets stuck, using Windows' own voice. Hold the voice key to talk to it while it works.",
+            s.talk_back(),
+            "hd-talk-back",
+            |s: &mut S| {
+                let v = !s.talk_back();
+                s.set_talk_back(v);
+            },
+            k,
+        ));
+    card(
+        "Voice",
+        Some("Speech models turn your voice into commands. They run on this PC; nothing is sent anywhere."),
+        content,
+    )
+}
+
+const HELPER_CHOICES: &[ProviderKind] = &[
+    ProviderKind::GeminiByok,
+    ProviderKind::OpenAiByok,
+    ProviderKind::AnthropicByok,
+    ProviderKind::Codex,
+    ProviderKind::Antigravity,
+    ProviderKind::Claude,
+    ProviderKind::Cursor,
+    ProviderKind::OpenCode,
+    ProviderKind::Grok,
+    ProviderKind::Kiro,
+    ProviderKind::Pi,
+];
+
+fn helpers_card<S: ModelsHost>(s: &S, k: &Kit) -> El {
+    let cfg = s.local();
+    let mut chips = row().w_full().flex_wrap().gap(6.0);
+    for kind in HELPER_CHOICES.iter().cloned() {
+        let pos = cfg.fallback.iter().position(|p| *p == kind);
+        let key = format!("hd-helper-{}", kind.id());
+        let on = pos.is_some();
+        let title = match pos {
+            Some(n) => format!("{}. {}", n + 1, kind.short_name()),
+            None => kind.short_name().to_string(),
+        };
+        chips = chips.child(
+            row()
+                .key(key)
+                .px(11.0)
+                .py(6.0)
+                .radius(999.0)
+                .fill(if on { accent().alpha(0.16) } else { bg_code() })
+                .border(1.0, if on { accent().alpha(0.6) } else { border_subtle() })
+                .hover(bg_hover())
+                .on_press(move |s: &mut S| {
+                    let kind = kind.clone();
+                    let list = &mut s.local_mut().fallback;
+                    if let Some(i) = list.iter().position(|p| *p == kind) {
+                        list.remove(i);
+                    } else {
+                        list.push(kind);
+                    }
+                    s.save_local();
+                })
+                .child(text(title).font(inter(12.5, 500.0).lh(15.0)).color(if on { text_primary() } else { text_muted() })),
+        );
+    }
+    let t_choices: [u32; 3] = [30, 60, 120];
+    let t_now = if cfg.fallback_timeout_secs == 0 { 60 } else { cfg.fallback_timeout_secs };
+    let t_idx = t_choices.iter().position(|t| *t == t_now).unwrap_or(1);
+    let content = col()
+        .w_full()
+        .gap(12.0)
+        .child(small("Tap in the order to try them. Each one must already be signed in or have its API key under Settings > Providers.", text_dim()).wrap())
+        .child(chips)
+        .child(
+            col()
+                .gap(5.0)
+                .child(label("Move to the next helper after"))
+                .child(
+                    SegmentedControl::new(&["30 s", "60 s", "2 min"], Some(t_idx))
+                        .key("hd-seg-helper-wait")
+                        .fit()
+                        .on_pick(move |s: &mut S, idx: usize, _| {
+                            s.local_mut().fallback_timeout_secs = t_choices[idx.min(2)];
+                            s.save_local();
+                        })
+                        .build(k),
+                ),
+        )
+        .child(small(
+            if cfg.fallback.is_empty() {
+                "No helpers set. Everything stays on this PC."
+            } else {
+                "When the built-in model fails, errors, hits a limit or is too slow, the step goes to helper 1, then 2, and so on. Screenshots of the task go to that provider."
+            },
+            if cfg.fallback.is_empty() { text_dim() } else { warn() },
+        ).wrap());
+    card(
+        "Helpers when the built-in model is stuck",
+        Some("Small local models can't do everything. Pick cloud providers to take over hard steps such as Blender, AutoCAD or free drawing."),
+        content,
+    )
 }

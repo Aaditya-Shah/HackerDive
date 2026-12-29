@@ -131,7 +131,18 @@ impl ModelsHost for CompanionState {
                 }
                 s.models_ui.repo_loading = false;
                 match res {
-                    Ok(files) => s.models_ui.repo_files = Some(files),
+                    Ok(files) => {
+                        let none = files.variants.is_empty();
+                        s.models_ui.repo_files = Some(files);
+                        if none {
+                            // Original weights only (e.g. the screen agents): look for a GGUF copy.
+                            let name = repo.rsplit('/').next().unwrap_or(&repo).to_string();
+                            s.models_ui.query = rune::TextEdit::new(&format!("{name} GGUF"));
+                            s.models_ui.gguf_only = true;
+                            s.models_ui.note = Some((true, format!("{name} has no ready-to-run file in its own repo. Showing GGUF copies made by the community below.")));
+                            ModelsHost::run_search(s);
+                        }
+                    }
                     Err(e) => s.models_ui.repo_error = Some(format!("{e:#}")),
                 }
             });
@@ -237,6 +248,82 @@ impl ModelsHost for CompanionState {
             }
             Err(e) => self.models_note(false, format!("{e:#}")),
         }
+    }
+
+    fn voice_rows(&self) -> Vec<hackerdive_ui::VoiceRow> {
+        let active = SpeechModel::from_path(&self.cfg_snapshot.voice.stt_model_path);
+        SpeechModel::ALL
+            .iter()
+            .map(|m| {
+                let installed = m.installed_path().is_some();
+                hackerdive_ui::VoiceRow {
+                    title: m.label().to_string(),
+                    langs: m.languages().to_string(),
+                    quant: m.quant_label().to_string(),
+                    size_mb: crate::install::download_mb(*m, true),
+                    installed,
+                    active: installed && *m == active && self.cfg_snapshot.voice.enabled,
+                    selected: *m == self.speech_model,
+                }
+            })
+            .collect()
+    }
+
+    fn voice_busy(&self) -> Option<u8> {
+        self.installing
+    }
+
+    fn voice_use(&mut self, idx: usize) {
+        let Some(m) = SpeechModel::ALL.get(idx).copied() else { return };
+        if m == self.speech_model {
+            if let Some(path) = m.installed_path() {
+                self.cfg_snapshot.voice.stt_model_path = path;
+                self.activate_speech_model("active");
+            }
+        } else {
+            self.choose_speech_model(m);
+        }
+    }
+
+    fn voice_download(&mut self, idx: usize) {
+        let Some(m) = SpeechModel::ALL.get(idx).copied() else { return };
+        if self.installing.is_some() {
+            return;
+        }
+        self.speech_model = m;
+        self.install_voice();
+    }
+
+    fn voice_delete(&mut self, idx: usize) {
+        let Some(m) = SpeechModel::ALL.get(idx).copied() else { return };
+        let Some(path) = m.installed_path() else { return };
+        let was_active = SpeechModel::from_path(&self.cfg_snapshot.voice.stt_model_path) == m;
+        if was_active {
+            self.cfg_snapshot.voice.enabled = false;
+            if let Some(d) = &self.deps {
+                d.voice.reload(self.cfg_snapshot.voice.clone());
+            }
+            self.commit_config(true);
+        }
+        match std::fs::remove_file(&path) {
+            Ok(()) => {
+                if m == self.speech_model {
+                    self.speech_installed = false;
+                }
+                self.models_note(true, format!("Deleted {}.{}", m.label(), if was_active { " Voice input is off until you pick another voice model." } else { "" }));
+            }
+            Err(e) => self.models_note(false, format!("Couldn't delete {}: {e}. Close anything using it and try again.", m.label())),
+        }
+    }
+
+    fn talk_back(&self) -> bool {
+        self.cfg_snapshot.voice.feedback_mode != buadive_core::VoiceFeedbackMode::Silent
+    }
+
+    fn set_talk_back(&mut self, on: bool) {
+        self.cfg_snapshot.voice.feedback_mode =
+            if on { buadive_core::VoiceFeedbackMode::Brief } else { buadive_core::VoiceFeedbackMode::Silent };
+        self.commit_config(true);
     }
 }
 

@@ -564,11 +564,18 @@ pub struct LocalConfig {
     /// Run built-in commands only, with no model at all.
     #[serde(default)]
     pub no_model: bool,
+    /// Helpers, in order, that take over when the built-in model can't do a task or fails.
+    /// The next one is tried when a helper errors, hits a rate limit or is too slow.
+    #[serde(default)]
+    pub fallback: Vec<ProviderKind>,
+    /// Seconds before a helper counts as too slow; 0 = 60.
+    #[serde(default)]
+    pub fallback_timeout_secs: u32,
 }
 
 impl Default for LocalConfig {
     fn default() -> Self {
-        Self { hf_token: String::new(), gpu_off: false, context: 0, threads: 0, strict_json: true, show_too_big: false, no_model: false }
+        Self { hf_token: String::new(), gpu_off: false, context: 0, threads: 0, strict_json: true, show_too_big: false, no_model: false, fallback: Vec::new(), fallback_timeout_secs: 0 }
     }
 }
 
@@ -713,6 +720,19 @@ impl AppConfig {
         } else {
             self.default_models.insert(self.provider.clone(), (self.model.clone(), self.reasoning_effort));
         }
+    }
+
+    /// Model to use with a provider: its account's, the last one chosen, or `fallback`.
+    pub fn model_for(&self, kind: &ProviderKind, fallback: &str) -> String {
+        self.account(kind)
+            .map(|a| a.model.clone())
+            .or_else(|| self.default_models.get(kind).map(|m| m.0.clone()))
+            .unwrap_or_else(|| fallback.to_string())
+    }
+
+    /// API settings for a provider's selected account.
+    pub fn api_for(&self, kind: &ProviderKind) -> &ByokConfig {
+        self.account(kind).filter(|a| a.kind.is_byok()).map_or(&self.byok, |a| &a.api)
     }
 
     pub fn select_account(&mut self, kind: ProviderKind, id: Option<uuid::Uuid>, fallback: &str) {

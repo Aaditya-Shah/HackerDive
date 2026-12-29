@@ -71,6 +71,7 @@ pub struct LiveStatus {
 
 impl LiveStatus {
     fn publish_reply(&mut self, text: &str) {
+        crate::talk::say(text);
         self.output_text = text.to_owned();
         self.output_clock = chrono::Local::now().format("%H:%M:%S").to_string();
         self.output_updated_at = Some(Instant::now());
@@ -78,7 +79,7 @@ impl LiveStatus {
         self.output_quiet = false;
     }
 
-    fn begin_tool(&mut self, tool: &str, args: &serde_json::Value) {
+    pub(crate) fn begin_tool(&mut self, tool: &str, args: &serde_json::Value) {
         self.activity = match tool {
             "wait" | "watch_dom" => Activity::Watching,
             "inspect" | "screenshot" | "snippet" => Activity::Reading,
@@ -601,6 +602,7 @@ impl AgentHarness {
             cfg.reasoning_effort,
             readiness_ttl,
         );
+        crate::talk::set_enabled(cfg.voice.feedback_mode != buadive_core::VoiceFeedbackMode::Silent);
         // No-model mode: the built-in provider with no model downloaded, or "Run without a model"
         // turned on. Built-in commands run at once with no readiness check, and anything that
         // needs planning ends with a plain message instead of a model call.
@@ -609,6 +611,12 @@ impl AgentHarness {
         if no_model {
             model_ready = true;
         }
+        // Helper providers that take over when the built-in model can't do the task.
+        let helpers: Vec<buadive_core::ProviderKind> = if cfg.provider.is_local() {
+            cfg.local.fallback.iter().filter(|k| !k.is_local()).cloned().collect()
+        } else {
+            Vec::new()
+        };
         let mut bot_game: Option<crate::bot::Game> = None;
         let mut progress = Progress::default();
         let mut escalation = crate::model_profile::EscalationTracker::new(2);
@@ -1886,7 +1894,28 @@ impl AgentHarness {
                 turn_prompt = format!("Review only. Goal: {}\nExecuted: {}\n{}\nReturn one JSON object. Do not repeat the drawing.",
                     input.text, last_action_report, auto_shot_note.lines().next().unwrap_or(""));
             }
-            if no_model {
+            // Built-in drawing: "draw a house" on Paint's canvas with no model at all.
+            if cfg.provider.is_local() && local_actions_count == 0 && pinned_hwnd.is_none() && input.is_final {
+                if let Some(summary) = crate::templates::try_draw(&self.executor, &input.text, &cfg, Some(self.hub.clone())).await {
+                    final_success = true;
+                    final_summary = summary;
+                    self.traces.push_event(&run_id, TraceEvent::new(step, TraceEventKind::RunCompleted,
+                        "Drawn without a model", &final_summary).with_duration(started.elapsed().as_millis() as u64));
+                    break;
+                }
+            }
+            // Small screen-agent models (UI-TARS, ShowUI, MAI-UI) speak their own action format.
+            if cfg.provider.is_local() && !no_model && pinned_hwnd.is_none() && local_actions_count == 0
+                && crate::gui_agent::is_screen_agent(&cfg.model)
+            {
+                let out = crate::gui_agent::run(&self.executor, &input.text, &cfg, &self.hub, &self.live_status).await;
+                final_success = out.0;
+                final_summary = out.1;
+                self.traces.push_event(&run_id, TraceEvent::new(step, TraceEventKind::RunCompleted,
+                    "Screen agent", &final_summary).with_duration(started.elapsed().as_millis() as u64));
+                break;
+            }
+            if no_model && helpers.is_empty() {
                 final_success = local_actions_count > 0;
                 final_summary = crate::local::no_model_reply(&input.text, local_actions_count > 0);
                 self.traces.push_event(&run_id, TraceEvent::new(step, TraceEventKind::RunCompleted,
@@ -2028,8 +2057,10 @@ impl AgentHarness {
             let first_press_prefetch = last_snap
                 .as_ref()
                 .and_then(|s| crate::plan_guard::guess_first_press(&input.text, s));
-            let turn_future = providers
-                .send_turn(&cfg.provider, cfg.api(), &req, Some(delta_tx));
+            let turn_future = send_with_helpers(
+                &providers, &self.providers, &cfg, &helpers, no_model, &req, delta_tx,
+                &self.traces, &run_id, step,
+            );
             tokio::pin!(turn_future);
 
             let mut interrupted_by_steer: Option<SteerEvent> = None;
@@ -4669,6 +4700,53 @@ fn mentions_problem(summary: &str) -> bool {
         ["n't", "fail", "error", "permission"].iter().any(|part| word.contains(part))
             || ["not", "no", "cannot", "unable", "missing", "instead", "but", "however", "unconfirmed"].contains(&word)
     })
+}
+
+/// Sends a turn to the selected provider. When the built-in model fails (or there is no model),
+/// the helpers the person set take over in order; a helper that errors, hits a rate limit or
+/// takes too long hands the turn to the next one.
+#[allow(clippy::too_many_arguments)]
+async fn send_with_helpers(
+    primary: &ProviderEngine,
+    base: &ProviderEngine,
+    cfg: &AppConfig,
+    helpers: &[buadive_core::ProviderKind],
+    skip_primary: bool,
+    req: &TurnRequest,
+    delta_tx: tokio::sync::mpsc::UnboundedSender<buadive_providers::TurnDelta>,
+    traces: &buadive_core::TraceStore,
+    run_id: &str,
+    step: usize,
+) -> anyhow::Result<buadive_providers::TurnResponse> {
+    let mut last_err = None;
+    if !skip_primary {
+        match primary.send_turn(&cfg.provider, cfg.api(), req, Some(delta_tx.clone())).await {
+            Ok(r) => return Ok(r),
+            Err(e) if helpers.is_empty() => return Err(e),
+            Err(e) => last_err = Some(e),
+        }
+    }
+    let limit = std::time::Duration::from_secs(match cfg.local.fallback_timeout_secs { 0 => 60, n => n as u64 });
+    for kind in helpers {
+        let fallback = buadive_providers::discovery::fallback_models(kind).first().map(|m| m.id.clone()).unwrap_or_default();
+        let model = cfg.model_for(kind, &fallback);
+        let mut hreq = req.clone();
+        hreq.model = model.clone();
+        hreq.new_session = true;
+        traces.push_event(run_id, TraceEvent::new(step, TraceEventKind::StatusUpdate,
+            format!("Asking helper {}", kind.short_name()),
+            match &last_err { Some(e) => format!("Previous answer failed: {e:#}"), None => "No built-in model for this task".into() }));
+        let engine = base.for_account(cfg.account_id(kind));
+        match tokio::time::timeout(limit, engine.send_turn(kind, cfg.api_for(kind), &hreq, Some(delta_tx.clone()))).await {
+            Ok(Ok(r)) => return Ok(r),
+            Ok(Err(e)) => last_err = Some(e),
+            Err(_) => {
+                engine.cancel_inflight(kind).await;
+                last_err = Some(anyhow::anyhow!("{} took longer than {}s", kind.short_name(), limit.as_secs()));
+            }
+        }
+    }
+    Err(last_err.unwrap_or_else(|| anyhow::anyhow!("No model or helper is available for this task")))
 }
 
 fn build_turn_system_prompt(cfg: &AppConfig, model: &str, effort: buadive_core::ReasoningEffort) -> String {

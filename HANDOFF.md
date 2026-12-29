@@ -33,3 +33,11 @@ Stage 1 adds a built-in AI engine so the agent works with no account or API key.
 - Model picker on the notch; per-task model switching; speed (tokens/s) shown after loading.
 - Signed installer and a GitHub release workflow once Actions works.
 - Rename internal crates `buadive-*` to `hackerdive-*`.
+
+## Stage 3 (3.2.0)
+- Screen agents: UI-TARS 2B, ShowUI 2B, MAI-UI 2B picks (catalog::SCREEN_AGENTS). Official repos have no GGUF, so opening one searches "<name> GGUF" automatically. `gui_agent.rs` drives them in their native action format (click/type/drag/scroll, up to 15 steps).
+- Paint drawing templates (`templates.rs`): 18 shapes/subjects drawn with the pencil when a small model can't freehand.
+- Helpers (`LocalConfig.fallback`, `fallback_timeout_secs`): when the built-in model errors, hits a limit or is slow, the step goes to the next provider in order. Set on the Models page.
+- Voice card on the Models page: use, download, delete each speech model. Talk back (`talk.rs`) speaks the result with Windows' System.Speech voice when voice feedback isn't Silent.
+- Not tested on a real Windows PC yet (Wine broken here). Blender/AutoCAD/CAD depend on helpers; 2B models can't do them alone.
+- Next: chained goals ("set up my YouTube fully") with each step shown live, confirm before public posts or spending.

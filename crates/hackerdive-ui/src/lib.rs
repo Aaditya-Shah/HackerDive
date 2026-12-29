@@ -3,4 +3,4 @@ pub mod models;
 pub mod theme;
 pub mod render;
 
-pub use models::{page as models_page, HubView, ModelsHost, ModelsUi};
+pub use models::{page as models_page, HubView, ModelsHost, ModelsUi, VoiceRow};

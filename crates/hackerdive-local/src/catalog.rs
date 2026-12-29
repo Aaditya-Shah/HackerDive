@@ -99,3 +99,34 @@ pub fn starter_for(hw: &crate::hardware::Hardware) -> &'static Pick {
     };
     PICKS.iter().find(|p| p.repo == repo).unwrap_or(&PICKS[0])
 }
+
+/// Small models trained only to drive a screen: they look at a screenshot and answer with
+/// one click, typing or drag at a time. Hacker Dive talks to them in their own format.
+/// The official repos hold the original weights; when a repo has no GGUF build the app
+/// searches Hugging Face for a GGUF copy of it.
+pub const SCREEN_AGENTS: &[Pick] = &[
+    Pick {
+        repo: "ByteDance-Seed/UI-TARS-2B-SFT",
+        title: "UI-TARS 2B",
+        blurb: "ByteDance's screen agent. Clicks, types, drags and scrolls step by step.",
+        params_b: 2.2,
+        vision: true,
+        license: "Apache-2.0",
+    },
+    Pick {
+        repo: "showlab/ShowUI-2B",
+        title: "ShowUI 2B",
+        blurb: "Very light. Finds buttons and fields fast; best for short click tasks.",
+        params_b: 2.2,
+        vision: true,
+        license: "MIT",
+    },
+    Pick {
+        repo: "Tongyi-MAI/MAI-UI-2B",
+        title: "MAI-UI 2B",
+        blurb: "Alibaba Tongyi's newer screen agent, trained on desktop and phone apps.",
+        params_b: 2.2,
+        vision: true,
+        license: "Apache-2.0",
+    },
+];
