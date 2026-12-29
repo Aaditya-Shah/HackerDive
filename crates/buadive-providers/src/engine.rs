@@ -268,6 +268,20 @@ impl ProviderEngine {
         if model.trim().is_empty() {
             return Err("No model selected. Choose a model in Settings.".into());
         }
+        if kind.is_local() {
+            // The built-in engine is ready once the model is loaded. No chat request, and no
+            // 18-second limit: a big model on a slow disk can take longer to load the first time.
+            let started = Instant::now();
+            let was_loaded = matches!(
+                hackerdive_local::hub().engine.state(),
+                hackerdive_local::engine::EngineState::Ready { .. }
+            );
+            return hackerdive_local::hub()
+                .endpoint(model, &hackerdive_local::current_engine_settings())
+                .await
+                .map(|_| (started.elapsed().as_millis() as u64, was_loaded))
+                .map_err(|e| format!("{e:#}"));
+        }
         let key = self.readiness_key(kind, byok, model, effort);
         let engine = self.clone();
         let kind_owned = kind.clone();

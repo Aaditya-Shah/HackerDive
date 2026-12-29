@@ -39,6 +39,7 @@ impl Default for WarmByokClient {
 /// An idle limit, not a total one, so a long reply that keeps streaming is never cut off.
 const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 /// A CPU-only model reads a long screen description before it writes anything.
+const LOCAL_HISTORY_TURNS: usize = 2;
 const LOCAL_IDLE_TIMEOUT: Duration = Duration::from_secs(600);
 
 impl WarmByokClient {
@@ -252,7 +253,13 @@ impl WarmByokClient {
         let ep = hackerdive_local::hub()
             .endpoint(&req.model, &hackerdive_local::current_engine_settings())
             .await?;
-        let body = local_body(req, history, ep.vision, settings.strict_json);
+        // Screenshots cost a CPU many seconds each to read, so they're sent only when a GPU with
+        // room for the vision model is in use. The app's control list carries the rest.
+        let hw = hackerdive_local::hub().hardware();
+        let images_ok = ep.vision && !settings.gpu_off && (hw.unified_memory || hw.best_vram() >= 4 << 30);
+        // Long histories are what make a home computer slow: keep the last two turns only.
+        let recent = &history[history.len().saturating_sub(LOCAL_HISTORY_TURNS)..];
+        let body = local_body(req, recent, images_ok, settings.strict_json);
         let resp = self
             .local_http
             .post(format!("{}/chat/completions", ep.base_url))
@@ -538,7 +545,21 @@ fn local_body(req: &TurnRequest, history: &[(String, String)], vision: bool, str
     // Grammar-constrained output: small models can't send broken JSON. Thinking models are left
     // free so their reasoning isn't forced into the grammar.
     if strict_json && !thinking {
-        body["response_format"] = json!({ "type": "json_object" });
+        // Either a plan of steps or a final answer: exactly the two shapes the agent reads.
+        body["response_format"] = json!({
+            "type": "json_schema",
+            "json_schema": { "name": "hacker_dive_plan", "schema": { "anyOf": [
+                { "type": "object", "properties": {
+                    "thought": { "type": "string", "maxLength": 160 },
+                    "steps": { "type": "array", "minItems": 1, "maxItems": 6, "items": {
+                        "type": "object",
+                        "properties": { "tool": { "type": "string", "maxLength": 40 }, "args": { "type": "object" } },
+                        "required": ["tool", "args"], "additionalProperties": false } } },
+                  "required": ["steps"], "additionalProperties": false },
+                { "type": "object", "properties": { "done": { "type": "string", "maxLength": 600 } },
+                  "required": ["done"], "additionalProperties": false }
+            ] } }
+        });
     }
     body
 }

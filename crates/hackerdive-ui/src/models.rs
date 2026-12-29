@@ -278,6 +278,19 @@ fn active_card<S: ModelsHost>(s: &S, hv: &HubView, k: &Kit) -> El {
                     .build(k),
             ),
     );
+    let no_model_on = s.local().no_model;
+    content = content.child(toggle(
+        "Run without a model",
+        "Instant built-in commands only: open apps, sites and folders, search Google or YouTube, scroll, tabs, play or pause, type text, press keys, click a button by name. Anything else says it needs a model. This also happens automatically when no model is downloaded.",
+        no_model_on,
+        "hd-no-model",
+        |s: &mut S| {
+            let v = !s.local().no_model;
+            s.local_mut().no_model = v;
+            s.save_local();
+        },
+        k,
+    ));
     card("Active model", None, content)
 }
 

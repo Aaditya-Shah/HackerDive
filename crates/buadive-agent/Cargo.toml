@@ -10,6 +10,7 @@ buadive-cursor.workspace = true
 buadive-providers.workspace = true
 buadive-uia.workspace = true
 buadive-voice.workspace = true
+hackerdive-local.workspace = true
 chrono.workspace = true
 cozy-chess = "0.3.4"
 parking_lot.workspace = true

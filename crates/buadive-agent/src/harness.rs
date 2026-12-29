@@ -601,6 +601,14 @@ impl AgentHarness {
             cfg.reasoning_effort,
             readiness_ttl,
         );
+        // No-model mode: the built-in provider with no model downloaded, or "Run without a model"
+        // turned on. Built-in commands run at once with no readiness check, and anything that
+        // needs planning ends with a plain message instead of a model call.
+        let no_model = cfg.provider.is_local()
+            && (cfg.local.no_model || hackerdive_local::hub().installed().is_empty());
+        if no_model {
+            model_ready = true;
+        }
         let mut bot_game: Option<crate::bot::Game> = None;
         let mut progress = Progress::default();
         let mut escalation = crate::model_profile::EscalationTracker::new(2);
@@ -1121,6 +1129,7 @@ impl AgentHarness {
                     .or_else(|| {
                         crate::local::point_out(&input.text, last_snap.as_ref()?)
                     })
+                    .or_else(|| (no_model && input.is_final).then(|| crate::local::no_model_extra(&input.text)).flatten())
                     .or_else(|| {
                         crate::local::playback(&input.text, last_snap.as_ref()?).map(|(tool, args)| {
                             crate::local::LocalLaunch {
@@ -1876,6 +1885,14 @@ impl AgentHarness {
             if reviewing_paint {
                 turn_prompt = format!("Review only. Goal: {}\nExecuted: {}\n{}\nReturn one JSON object. Do not repeat the drawing.",
                     input.text, last_action_report, auto_shot_note.lines().next().unwrap_or(""));
+            }
+            if no_model {
+                final_success = local_actions_count > 0;
+                final_summary = crate::local::no_model_reply(&input.text, local_actions_count > 0);
+                self.traces.push_event(&run_id, TraceEvent::new(step, TraceEventKind::RunCompleted,
+                    if local_actions_count > 0 { "Done without a model" } else { "Needs a model" }, &final_summary)
+                    .with_duration(started.elapsed().as_millis() as u64));
+                break;
             }
             // Honor the user's chosen reasoning effort directly (no silent Low -> Medium slowdown!).
             let turn_effort = cfg.reasoning_effort;

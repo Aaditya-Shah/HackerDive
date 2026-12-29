@@ -1414,3 +1414,68 @@ mod tests {
             "https://www.google.com/search?q=tic+tac+toe");
     }
 }
+
+/// Extra commands that only run in no-model mode, where nothing else can plan them:
+/// "type hello", "google rust tutorials", "search for cheap flights", "press ctrl+shift+t".
+pub fn no_model_extra(text: &str) -> Option<LocalLaunch> {
+    let raw = text.trim().trim_end_matches(['.', '!', '?']);
+    let low = raw.to_ascii_lowercase();
+    let after = |prefixes: &[&str]| {
+        prefixes.iter().find_map(|p| low.starts_with(p).then(|| raw[p.len()..].trim().to_string())).filter(|r| !r.is_empty())
+    };
+    if let Some(words) = after(&["type ", "write ", "enter "]) {
+        let words = words.trim_matches(|c| c == '"' || c == '\'' || c == '“' || c == '”').to_string();
+        let press_enter = low.ends_with(" and press enter") || low.ends_with(" and hit enter");
+        let words = words
+            .trim_end_matches(" and press enter")
+            .trim_end_matches(" and hit enter")
+            .to_string();
+        return Some(LocalLaunch { tool: "type_text", args: json!({"text": words, "press_enter": press_enter}), has_trailing_clause: false });
+    }
+    if let Some(q) = after(&["google ", "search for ", "search the web for ", "look up ", "search "]) {
+        return Some(LocalLaunch {
+            tool: "open_url",
+            args: json!({"url": format!("https://www.google.com/search?q={}", encode_query_param(&q))}),
+            has_trailing_clause: false,
+        });
+    }
+    if let Some(keys) = after(&["press ", "hit "]) {
+        let keys = keys.to_ascii_lowercase().replace(" plus ", "+").replace(" + ", "+").replace(' ', "+");
+        let ok = keys.split('+').all(|k| !k.is_empty() && k.len() <= 10 && k.chars().all(|c| c.is_ascii_alphanumeric()));
+        if ok {
+            return Some(LocalLaunch { tool: "hotkey", args: json!({"keys": keys}), has_trailing_clause: false });
+        }
+    }
+    None
+}
+
+/// What no-model mode says after a command: what it did, or what needs a model.
+pub fn no_model_reply(goal: &str, did_something: bool) -> String {
+    if did_something {
+        return format!(
+            "Did the part of \"{}\" that works without a model. For multi-step tasks, download a model in Models.",
+            goal.trim()
+        );
+    }
+    "That needs a model. Without one I can: open apps, sites and folders; search Google or YouTube; \
+     scroll, go back, switch or close tabs; play or pause; type text; press keys like ctrl+s; \
+     click a button by its name; and point out text on screen. Download a model in Models for anything else."
+        .to_string()
+}
+
+#[cfg(test)]
+mod no_model_tests {
+    use super::*;
+
+    #[test]
+    fn extra_commands() {
+        let t = no_model_extra("Type hello world and press enter").unwrap();
+        assert_eq!(t.tool, "type_text");
+        assert_eq!(t.args["text"], "hello world");
+        assert_eq!(t.args["press_enter"], true);
+        assert_eq!(no_model_extra("google rust tutorials").unwrap().tool, "open_url");
+        assert_eq!(no_model_extra("press ctrl + shift + t").unwrap().args["keys"], "ctrl+shift+t");
+        assert!(no_model_extra("press the big red button").is_none());
+        assert!(no_model_extra("book me a flight").is_none());
+    }
+}

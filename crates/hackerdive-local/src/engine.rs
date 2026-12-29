@@ -151,10 +151,12 @@ pub fn engine_args(model: &InstalledModel, port: u16, api_key: &str, s: &EngineS
         a.push("--mmproj".into());
         a.push(mm.to_string_lossy().into_owned());
     }
-    if s.context > 0 {
-        a.push("-c".into());
-        a.push(s.context.to_string());
-    }
+    // 8K is plenty for one screen of controls plus two turns, keeps the cache small enough to
+    // stay on the GPU, and keeps prompt reading fast on a CPU.
+    a.push("-c".into());
+    a.push(if s.context > 0 { s.context } else { 8192 }.to_string());
+    a.push("--cache-reuse".into());
+    a.push("256".into());
     if s.threads > 0 {
         a.push("-t".into());
         a.push(s.threads.to_string());
@@ -437,7 +439,7 @@ mod tests {
         assert!(joined.contains("--port 4567"));
         assert!(joined.contains("--host 127.0.0.1"));
         let b = engine_args(&model(false), 1, "k", &EngineSettings::default()).join(" ");
-        assert!(!b.contains("--mmproj") && !b.contains("--device") && !b.contains(" -c "));
+        assert!(!b.contains("--mmproj") && !b.contains("--device") && b.contains(" -c 8192"));
     }
 
     #[test]

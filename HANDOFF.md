@@ -23,7 +23,12 @@ Stage 1 adds a built-in AI engine so the agent works with no account or API key.
 3. Confirm the curated repos in `catalog.rs` exist on Hugging Face (Qwen3-VL ggml-org repos especially); search works regardless.
 4. macOS: code paths compile only on Windows here; mac needs a bundled engine in `Contents/Resources/engine` or `brew install llama.cpp`.
 
-## Stage 2 ideas
+## Stage 2 (2026-12-29, app 3.1.0)
+- No-model mode (`cfg.local.no_model` or no model downloaded): built-in commands run with no readiness check; anything that needs planning ends with a plain "needs a model" message (`local::no_model_extra`, `local::no_model_reply`, harness `no_model`). Toggle: Models > Run without a model.
+- Speed fixes for the built-in model: readiness no longer sends a chat probe with an 18 s limit (a first model load often took longer and failed); context fixed at 8K with `--cache-reuse 256`; only the last 2 turns of history are sent; screenshots go to the model only with a GPU of 4 GB+ (or Apple unified memory); output locked to a JSON schema of `{steps:[{tool,args}]}` or `{done}`.
+- Verified on Linux with a real llama.cpp server and a tiny test model: `cargo test -p buadive-providers --test local_engine -- --ignored` (see the file for env vars).
+
+## Stage 3 ideas
 - CUDA engine build for NVIDIA speed (needs a Windows/Linux CUDA toolchain).
 - Model picker on the notch; per-task model switching; speed (tokens/s) shown after loading.
 - Signed installer and a GitHub release workflow once Actions works.

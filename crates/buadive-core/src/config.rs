@@ -561,11 +561,14 @@ pub struct LocalConfig {
     /// Show models that need more memory than this computer has.
     #[serde(default)]
     pub show_too_big: bool,
+    /// Run built-in commands only, with no model at all.
+    #[serde(default)]
+    pub no_model: bool,
 }
 
 impl Default for LocalConfig {
     fn default() -> Self {
-        Self { hf_token: String::new(), gpu_off: false, context: 0, threads: 0, strict_json: true, show_too_big: false }
+        Self { hf_token: String::new(), gpu_off: false, context: 0, threads: 0, strict_json: true, show_too_big: false, no_model: false }
     }
 }
 
