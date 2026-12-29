@@ -55,7 +55,7 @@ impl McpClient {
             Self::Codex => home.join(".codex").join("mcp.json"),
             Self::Antigravity => home.join(".gemini").join("antigravity").join("mcp_config.json"),
             Self::Cursor => home.join(".cursor").join("mcp.json"),
-            Self::OpenCode => home.join(".config").join("opencode").join("mcp.json"),
+            Self::OpenCode => home.join(".config").join("opencode").join("opencode.json"),
         }
     }
 }
@@ -94,6 +94,19 @@ pub fn upsert_mcp_config(path: &Path, exe_path: &Path, dry_run: bool) -> Result<
             "args": ["mcp"]
         }),
     );
+    // OpenCode reads its own `mcp` section in opencode.json, not `mcpServers`.
+    if path.file_name().is_some_and(|f| f == "opencode.json") {
+        if servers_obj.len() == 1 {
+            obj.remove("mcpServers");
+        } else {
+            servers_obj.remove("hackerdive");
+        }
+        obj.entry("$schema".to_string()).or_insert_with(|| json!("https://opencode.ai/config.json"));
+        let mcp = obj.entry("mcp".to_string()).or_insert_with(|| Value::Object(Map::new()));
+        if let Some(m) = mcp.as_object_mut() {
+            m.insert("hackerdive".into(), json!({"type": "local", "command": [exe_path.to_string_lossy(), "mcp"], "enabled": true}));
+        }
+    }
 
     let formatted = serde_json::to_string_pretty(&root)?;
     if !dry_run {

@@ -60,3 +60,10 @@ Stage 1 adds a built-in AI engine so the agent works with no account or API key.
 - Training data: `hackerdive-local/src/training.rs` → %LOCALAPPDATA%\HackerDive\training\dataset.jsonl (chat format, goal → {"steps":[...]}). Added by Teach mode, by chains that worked, and merged from a shared model's dataset.jsonl on import.
 - Trainer: `train/hd_train.py` (LoRA on Qwen2.5-1.5B-Instruct by default, merge, llama.cpp convert to GGUF, llama-quantize). `train/hd_train_colab.ipynb` for a free Colab GPU. Shipped in the zip's `train` folder; llama-quantize.exe in `engine`. App: Train my model card (install tools via pip, train locally, pack for Colab, share zip of GGUF + dataset).
 - Verified here: tiny random Llama + 12 examples → LoRA (loss 5.48→4.80) → merged → GGUF → Q8_0 → llama-server answers in the learned {"steps":[...]} shape. Needs a real base model download on the user's side.
+
+## 3.7.0: CLI and MCP for other AI agents
+- `hd_api.rs`: shared operations (models, skills, training, settings, tasks). `cli_more.rs`: `hackerdive skills|train|settings`; `models use|picks` added.
+- MCP (`mcp.rs`): `hd_*` tools incl. `hd_task_run` (wait or background) + `hd_task_status` polling + `hd_task_stop`. Deletes via MCP and consequential task steps show the Allow dialog; `confirm_dialogs` can't be set from the API.
+- HTTP transport: loopback only, random bearer token (or HD_MCP_TOKEN), saved to %APPDATA%\HackerDive\mcp-token.txt.
+- `connect opencode` now writes ~/.config/opencode/opencode.json `mcp.hackerdive` (local command). AGENTS.md documents everything.
+- CLI `run` now has the confirm handler too.

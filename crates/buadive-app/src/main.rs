@@ -13,6 +13,8 @@ mod notch;
 mod startup;
 mod models_cli;
 mod teach;
+mod hd_api;
+mod cli_more;
 
 use anyhow::Result;
 use buadive_agent::{
@@ -162,6 +164,21 @@ enum Commands {
     Models {
         #[command(subcommand)]
         action: models_cli::ModelsCmd,
+    },
+    /// Skills: saved how-tos for apps (list, show, learn, add, rm)
+    Skills {
+        #[command(subcommand)]
+        action: cli_more::SkillsCmd,
+    },
+    /// Train my model: examples, training command, train on this PC
+    Train {
+        #[command(subcommand)]
+        action: cli_more::TrainCmd,
+    },
+    /// Read or change settings such as Thinking, helpers and talk back
+    Settings {
+        #[command(subcommand)]
+        action: cli_more::SettingsCmd,
     },
     /// Render the Rune UI headlessly to a PNG screenshot for visual inspection
     Snap {
@@ -316,6 +333,9 @@ fn main() -> Result<()> {
             Ok(())
         }
         Commands::Models { action } => models_cli::run(action),
+        Commands::Skills { action } => cli_more::skills(action),
+        Commands::Train { action } => cli_more::train(action),
+        Commands::Settings { action } => cli_more::settings(action),
         Commands::Snap { out, tab } => {
             if tab == "notch" { return notch::preview(&out); }
             if tab == "annotations" { return buadive_cursor::annotate::preview(&out); }
@@ -612,7 +632,16 @@ async fn run_cli_task(
         executor = executor.with_uia_signal(w.change_signal());
         w.set_task_active(true);
     }
-    let harness = AgentHarness::new(providers.clone(), executor, traces.clone(), hub.clone());
+    let confirm_on = cfg.confirm_dialog_enabled;
+    let harness = AgentHarness::new(providers.clone(), executor, traces.clone(), hub.clone())
+        .with_confirm_handler(move |action, target, detail| {
+            !confirm_on
+                || confirm::request_human_confirmation(&confirm::ConfirmRequest {
+                    action: action.to_string(),
+                    target: target.to_string(),
+                    detail: detail.to_string(),
+                }) != confirm::ConfirmOutcome::Denied
+        });
 
     let mut events = hub.subscribe();
     let initial_event = if let Some(extra_steer) = steer_after {

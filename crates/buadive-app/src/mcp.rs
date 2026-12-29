@@ -54,6 +54,26 @@ pub fn mcp_tool_catalog() -> Value {
             "description": "Return Hacker Dive version, foreground window metadata, and active privacy/safety settings.",
             "inputSchema": { "type": "object", "properties": {} }
         },
+        {"name": "hd_task_run", "description": "Run a full Hacker Dive desktop task from a plain goal (e.g. 'draw a cat in Paint', 'set up my YouTube channel fully'). Big goals are planned into steps automatically. Steps that publish, pay or change things ask the person at the PC for Allow. wait=false returns at once; then poll hd_task_status.",
+         "inputSchema": {"type": "object", "required": ["goal"], "properties": {"goal": {"type": "string"}, "wait": {"type": "boolean", "default": true}}}},
+        {"name": "hd_task_status", "description": "Live progress of the running task (goal, step, current action) or the last result with its trace.", "inputSchema": {"type": "object", "properties": {}}},
+        {"name": "hd_task_stop", "description": "Stop the running Hacker Dive task.", "inputSchema": {"type": "object", "properties": {}}},
+        {"name": "hd_models_list", "description": "Downloaded built-in models, this PC's memory and the active model.", "inputSchema": {"type": "object", "properties": {}}},
+        {"name": "hd_models_picks", "description": "Suggested models for computer control, screen agents first (UI-TARS, ShowUI, MAI-UI).", "inputSchema": {"type": "object", "properties": {}}},
+        {"name": "hd_models_search", "description": "Search Hugging Face for GGUF models.", "inputSchema": {"type": "object", "required": ["query"], "properties": {"query": {"type": "string"}}}},
+        {"name": "hd_models_download", "description": "Download a model: 'owner/repo' (best build for this PC) or 'owner/repo:Q4_K_M'. Returns the model key when finished.", "inputSchema": {"type": "object", "required": ["reference"], "properties": {"reference": {"type": "string"}}}},
+        {"name": "hd_models_use", "description": "Make a downloaded model the built-in model (key from hd_models_list, or 'auto').", "inputSchema": {"type": "object", "required": ["key"], "properties": {"key": {"type": "string"}}}},
+        {"name": "hd_models_delete", "description": "Delete a downloaded model. The person at the PC must press Allow.", "inputSchema": {"type": "object", "required": ["key"], "properties": {"key": {"type": "string"}}}},
+        {"name": "hd_skills_list", "description": "Saved skills (how-tos for apps like Blender) and the words that trigger them.", "inputSchema": {"type": "object", "properties": {}}},
+        {"name": "hd_skill_show", "description": "Read one skill file.", "inputSchema": {"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}}}},
+        {"name": "hd_skill_add", "description": "Save a skill: a name, trigger keywords and Markdown steps (menus, shortcuts, scripts). Used automatically when a task mentions a keyword.", "inputSchema": {"type": "object", "required": ["name", "body"], "properties": {"name": {"type": "string"}, "keywords": {"type": "array", "items": {"type": "string"}}, "body": {"type": "string"}}}},
+        {"name": "hd_skill_learn", "description": "Have a cloud helper read an app's docs and write a skill for it (needs a helper set in Hacker Dive).", "inputSchema": {"type": "object", "required": ["topic"], "properties": {"topic": {"type": "string"}}}},
+        {"name": "hd_skill_delete", "description": "Delete a skill. The person at the PC must press Allow.", "inputSchema": {"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}}}},
+        {"name": "hd_train_status", "description": "Training examples count, dataset and trainer locations.", "inputSchema": {"type": "object", "properties": {}}},
+        {"name": "hd_train_add", "description": "Add a training example: a goal and the steps that did it.", "inputSchema": {"type": "object", "required": ["goal", "steps"], "properties": {"goal": {"type": "string"}, "steps": {"type": "array", "items": {"type": "string"}}}}},
+        {"name": "hd_train_command", "description": "The exact terminal command that fine-tunes the user's model on this PC (Python with PyTorch).", "inputSchema": {"type": "object", "properties": {"name": {"type": "string", "default": "MyDive"}}}},
+        {"name": "hd_settings_get", "description": "Current settings: provider, model, thinking, helpers, helper timeout, talk back.", "inputSchema": {"type": "object", "properties": {}}},
+        {"name": "hd_settings_set", "description": "Change one setting: thinking on|off, talk_back on|off, run_without_model on|off, helpers 'gemini,codex', helper_timeout_secs 60, provider <id>, model <key>. Confirm dialogs can't be changed from here.", "inputSchema": {"type": "object", "required": ["key", "value"], "properties": {"key": {"type": "string"}, "value": {"type": "string"}}}},
         {
             "name": "desktop_stop",
             "description": "Immediately cancel active automation and release all held synthetic mouse/keyboard inputs.",
@@ -249,6 +269,39 @@ async fn dispatch_tool_call(
                 Err(e) => tool_text_result(format!("Action failed: {e:#}"), true),
             }
         }
+        n if n.starts_with("hd_") => {
+            let st = |k: &str| args.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let list = |k: &str| -> Vec<String> {
+                args.get(k).and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default()
+            };
+            use crate::hd_api as api;
+            let res: anyhow::Result<String> = match n {
+                "hd_task_run" => api::task_run(&st("goal"), args.get("wait").and_then(|v| v.as_bool()).unwrap_or(true)).await,
+                "hd_task_status" => Ok(api::task_status()),
+                "hd_task_stop" => Ok(api::task_stop()),
+                "hd_models_list" => Ok(api::models_list()),
+                "hd_models_picks" => Ok(api::models_picks()),
+                "hd_models_search" => api::models_search(&st("query")).await,
+                "hd_models_download" => api::models_pull(&st("reference"), |_| {}).await.map(|k| format!("Ready: {k}")),
+                "hd_models_use" => api::models_use(&st("key")),
+                "hd_models_delete" => api::models_rm(&st("key"), true).await,
+                "hd_skills_list" => Ok(api::skills_list()),
+                "hd_skill_show" => api::skill_show(&st("name")),
+                "hd_skill_add" => api::skill_add(&st("name"), &list("keywords"), &st("body")),
+                "hd_skill_learn" => api::skill_learn(&st("topic")).await,
+                "hd_skill_delete" => api::skill_rm(&st("name"), true).await,
+                "hd_train_status" => Ok(api::train_status()),
+                "hd_train_add" => api::train_add(&st("goal"), &list("steps")),
+                "hd_train_command" => Ok(api::train_command(&{ let x = st("name"); if x.is_empty() { "MyDive".into() } else { x } })),
+                "hd_settings_get" => Ok(api::settings_show()),
+                "hd_settings_set" => api::settings_set(&st("key"), &st("value")),
+                other => Err(anyhow::anyhow!("Unknown MCP tool '{other}'")),
+            };
+            match res {
+                Ok(t) => tool_text_result(t, false),
+                Err(e) => tool_text_result(format!("{e:#}"), true),
+            }
+        }
         other => tool_text_result(format!("Unknown MCP tool '{other}'"), true),
     }
 }
@@ -323,6 +376,15 @@ pub fn parse_http_request(raw: &[u8]) -> Option<(String, String, Vec<u8>)> {
     Some((method, path, body))
 }
 
+fn has_token(raw: &[u8], token: &str) -> bool {
+    let Some(split) = raw.windows(4).position(|w| w == b"\r\n\r\n") else { return false };
+    String::from_utf8_lossy(&raw[..split]).lines().any(|l| {
+        l.split_once(':').is_some_and(|(k, v)| {
+            k.trim().eq_ignore_ascii_case("authorization") && v.trim().strip_prefix("Bearer ").is_some_and(|t| t.trim() == token)
+        })
+    })
+}
+
 /// Runs the Streamable HTTP MCP transport (`POST /mcp`, `GET /health`) bound to `bind_addr`
 /// (defaults to loopback `127.0.0.1:8787` for local safety).
 pub async fn run_http_server(bind_addr: &str) -> Result<()> {
@@ -333,6 +395,17 @@ pub async fn run_http_server(bind_addr: &str) -> Result<()> {
     let apps = AppCatalog::new_indexed();
     let executor = Arc::new(ToolExecutor::new(uia, None, apps));
 
+    // Only this PC may connect, and every call must carry the token printed below.
+    let host = bind_addr.rsplit_once(':').map(|(h, _)| h).unwrap_or(bind_addr);
+    anyhow::ensure!(
+        matches!(host, "127.0.0.1" | "localhost" | "[::1]"),
+        "The MCP HTTP server only listens on this PC (127.0.0.1)."
+    );
+    let token = std::env::var("HD_MCP_TOKEN").ok().filter(|t| t.len() >= 16).unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string());
+    let token_file = buadive_core::AppConfig::config_path().with_file_name("mcp-token.txt");
+    let _ = std::fs::write(&token_file, &token);
+    eprintln!("Token (send as 'Authorization: Bearer <token>'): {token}\nAlso saved to {}", token_file.display());
+    let token = Arc::new(token);
     let listener = TcpListener::bind(bind_addr)
         .await
         .with_context(|| format!("Failed to bind MCP Streamable HTTP server on {bind_addr}"))?;
@@ -345,6 +418,7 @@ pub async fn run_http_server(bind_addr: &str) -> Result<()> {
         let hub = Arc::clone(&hub);
         let lens = Arc::clone(&lens);
         let cfg = Arc::clone(&cfg);
+        let token = Arc::clone(&token);
         tokio::spawn(async move {
             let mut buf = Vec::with_capacity(4096);
             let mut tmp = [0u8; 4096];
@@ -390,6 +464,10 @@ pub async fn run_http_server(bind_addr: &str) -> Result<()> {
                 Some((method, path, _)) if method == "GET" && (path == "/health" || path == "/") => (
                     "200 OK",
                     json!({"ok": true, "server": "hackerdive", "version": env!("CARGO_PKG_VERSION"), "endpoint": "/mcp"}).to_string(),
+                ),
+                Some((method, path, _)) if method == "POST" && (path == "/mcp" || path == "/") && !has_token(&buf, &token) => (
+                    "401 Unauthorized",
+                    r#"{"error":"Missing or wrong token. Send Authorization: Bearer <token> (see mcp-token.txt)."}"#.into(),
                 ),
                 Some((method, path, raw_body)) if method == "POST" && (path == "/mcp" || path == "/") => {
                     match serde_json::from_slice::<Value>(&raw_body) {

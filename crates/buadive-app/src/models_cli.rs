@@ -18,6 +18,10 @@ pub enum ModelsCmd {
     Pull { reference: String },
     /// Delete a downloaded model by its key (see `list`)
     Rm { key: String },
+    /// Make a downloaded model the built-in model (key from `list`, or auto)
+    Use { key: String },
+    /// Show the suggested models, screen agents first
+    Picks,
     /// Load a model and ask it one question, to check that the engine works
     Ask {
         prompt: String,
@@ -105,6 +109,8 @@ pub fn run(cmd: ModelsCmd) -> Result<()> {
                 let freed = hub().delete(&key).await?;
                 println!("Deleted {key} ({} freed)", fmt_bytes(freed));
             }
+            ModelsCmd::Use { key } => println!("{}", crate::hd_api::models_use(&key)?),
+            ModelsCmd::Picks => print!("{}", crate::hd_api::models_picks()),
             ModelsCmd::Ask { prompt, model } => {
                 let ep = hub().endpoint(&model, &hackerdive_local::current_engine_settings()).await?;
                 let resp: serde_json::Value = reqwest::Client::new()
