@@ -571,11 +571,14 @@ pub struct LocalConfig {
     /// Seconds before a helper counts as too slow; 0 = 60.
     #[serde(default)]
     pub fallback_timeout_secs: u32,
+    /// Thinking off: no reasoning tokens, no planning pass, no skill lookups. Fastest replies.
+    #[serde(default)]
+    pub no_thinking: bool,
 }
 
 impl Default for LocalConfig {
     fn default() -> Self {
-        Self { hf_token: String::new(), gpu_off: false, context: 0, threads: 0, strict_json: true, show_too_big: false, no_model: false, fallback: Vec::new(), fallback_timeout_secs: 0 }
+        Self { hf_token: String::new(), gpu_off: false, context: 0, threads: 0, strict_json: true, show_too_big: false, no_model: false, fallback: Vec::new(), fallback_timeout_secs: 0, no_thinking: false }
     }
 }
 

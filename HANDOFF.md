@@ -50,3 +50,7 @@ Stage 1 adds a built-in AI engine so the agent works with no account or API key.
 - Skills (`hackerdive-local/src/skills.rs`): Markdown files in %LOCALAPPDATA%\HackerDive\skills with name/keywords/source front matter. A skill whose keyword appears in the goal is added to the system prompt (max 2,800 chars). Skills card on the Models page: Learn from docs (cloud helper writes it), Write my own (opens Notepad), Edit, Delete, Open folder.
 - Auto-learn: when a goal names a known app (Blender, AutoCAD, FreeCAD, Photoshop, YouTube Studio, Google Flow…) with no skill and a cloud helper is set, Hacker Dive learns it first (`buadive_agent::learn_skill`).
 - Chains pause at sign-in steps (confirm dialog: user signs in, presses Allow) and at publish/upload/confirm steps (Allow runs one short "press the final button" task; Deny stops). Passwords are never typed by the agent; upstream's protected-field block stays. Browser autofill still works in the user's own browser.
+
+## 3.5.0: Thinking switch and multi-task
+- `LocalConfig.no_thinking` (Models page > Active model > Thinking): off forces Low effort (no reasoning tokens on local models, Low effort on cloud), skips the chain planner and skill learning. Saved skills still apply.
+- Chains: writing/research steps (`chain::is_text_step`) start at once in parallel through helpers/cloud/local engine (`chain::text_step`); screen steps run one at a time and get earlier results as notes. One Stop stops the whole chain.

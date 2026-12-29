@@ -326,6 +326,18 @@ fn active_card<S: ModelsHost>(s: &S, hv: &HubView, k: &Kit) -> El {
                     .build(k),
             ),
     );
+    content = content.child(toggle(
+        "Thinking",
+        "On: the model reasons, plans big goals into steps and learns new apps first. Off: ultra fast, it answers and acts straight away with no thinking, planning or lookups. Saved skills still apply.",
+        !s.local().no_thinking,
+        "hd-thinking",
+        |s: &mut S| {
+            let v = !s.local().no_thinking;
+            s.local_mut().no_thinking = v;
+            s.save_local();
+        },
+        k,
+    ));
     let no_model_on = s.local().no_model;
     content = content.child(toggle(
         "Run without a model",

@@ -214,9 +214,76 @@ pub fn split_learned(topic: &str, raw: &str) -> (Vec<String>, String) {
     (keywords.into_iter().take(9).collect(), body)
 }
 
+/// A step that only needs writing or thinking, not the screen, so it can run at the same
+/// time as other steps: "Research popular gaming channel names", "Write the channel description".
+pub fn is_text_step(step: &str) -> bool {
+    let low = step.trim().to_lowercase();
+    const VERBS: &[&str] = &[
+        "research", "write", "draft", "brainstorm", "generate", "summarize", "summarise", "suggest", "outline",
+        "think of", "come up with", "list", "plan", "compose", "decide", "choose a name", "pick a name", "find ideas",
+    ];
+    const SCREEN: &[&str] = &[
+        "open ", "click", "type ", "paste", "upload", " in chrome", " in edge", "browser", " studio", " app",
+        "sign in", "log in", "save ", "publish", "download", "install", "go to ", "on the screen", "in blender",
+        "in paint", "in autocad", "in google flow", "website", ".com",
+    ];
+    VERBS.iter().any(|v| low.starts_with(v)) && !SCREEN.iter().any(|w| low.contains(w))
+}
+
+const TEXT_PROMPT: &str = "You help Hacker Dive, a desktop agent, with one step of a bigger goal. Do the step yourself in writing \
+(research from what you know or can search, then write the result). Reply with the result only: no preamble, under 250 words.";
+
+/// Run a writing or research step with a model, no screen. Helpers first, then the chosen
+/// cloud provider, then the built-in engine.
+pub async fn text_step(base: ProviderEngine, cfg: AppConfig, goal: String, step: String) -> Option<String> {
+    let user = format!("Bigger goal: {goal}\nThis step: {step}");
+    let limit = Duration::from_secs(match cfg.local.fallback_timeout_secs { 0 => 60, n => n as u64 });
+    let mut order: Vec<ProviderKind> = cfg.local.fallback.iter().filter(|p| !p.is_local()).cloned().collect();
+    if !cfg.provider.is_local() && !order.contains(&cfg.provider) {
+        order.insert(0, cfg.provider.clone());
+    }
+    for kind in order {
+        let fallback = buadive_providers::discovery::fallback_models(&kind).first().map(|m| m.id.clone()).unwrap_or_default();
+        let model = if kind == cfg.provider { cfg.model.clone() } else { cfg.model_for(&kind, &fallback) };
+        let req = TurnRequest {
+            system_prompt: TEXT_PROMPT.to_string(),
+            prompt: user.clone(),
+            images: Vec::new(),
+            model,
+            effort: ReasoningEffort::Low,
+            new_session: true,
+        };
+        let engine = base.for_account(cfg.account_id(&kind));
+        if let Ok(Ok(r)) = tokio::time::timeout(limit, engine.send_turn(&kind, cfg.api_for(&kind), &req, None)).await {
+            let t = r.raw_text.trim().to_string();
+            if !t.is_empty() {
+                return Some(t);
+            }
+        }
+    }
+    if !cfg.provider.is_local() || cfg.local.no_model || hackerdive_local::hub().installed().is_empty() {
+        return None;
+    }
+    let ep = hackerdive_local::hub().endpoint(&cfg.model, &hackerdive_local::current_engine_settings()).await.ok()?;
+    let body = json!({
+        "messages": [{"role": "system", "content": TEXT_PROMPT}, {"role": "user", "content": user}],
+        "temperature": 0.4,
+        "max_tokens": 500,
+        "chat_template_kwargs": {"enable_thinking": false}
+    });
+    let http = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(300)).build().unwrap_or_default();
+    let v: Value = http.post(format!("{}/chat/completions", ep.base_url)).bearer_auth(&ep.api_key).json(&body).send().await.ok()?.json().await.ok()?;
+    v.pointer("/choices/0/message/content").and_then(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
 /// What one step's task is told: the step, plus the whole goal for context.
-pub fn step_goal(goal: &str, steps: &[String], i: usize) -> String {
-    format!("Step {} of {}: {}\n(Part of the bigger goal: \"{}\". Do only this step, then say done.)", i + 1, steps.len(), steps[i], goal)
+pub fn step_goal(goal: &str, steps: &[String], i: usize, notes: &str) -> String {
+    let mut g = format!("Step {} of {}: {}\n(Part of the bigger goal: \"{}\". Do only this step, then say done.)", i + 1, steps.len(), steps[i], goal);
+    if !notes.is_empty() {
+        let n: String = notes.chars().take(1500).collect();
+        g.push_str(&format!("\nResults from earlier steps you can use (type them where needed):\n{n}"));
+    }
+    g
 }
 
 #[cfg(test)]
@@ -237,6 +304,15 @@ mod tests {
         let (k, b) = split_learned("Blender", "keywords: blender, 3d, Render, uv\n# Blender\nPress F3 to search.");
         assert_eq!(k, vec!["blender", "render"]);
         assert!(b.starts_with("# Blender"));
+    }
+
+    #[test]
+    fn sorts_text_steps() {
+        assert!(is_text_step("Research popular names for a gaming channel"));
+        assert!(is_text_step("Write a channel description under 1000 characters"));
+        assert!(!is_text_step("Open YouTube Studio and paste the description"));
+        assert!(!is_text_step("Write the title in YouTube Studio"));
+        assert!(!is_text_step("Make a logo in Google Flow"));
     }
 
     #[test]

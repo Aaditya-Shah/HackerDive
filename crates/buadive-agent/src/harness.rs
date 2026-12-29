@@ -362,11 +362,40 @@ impl AgentHarness {
         self.live_status.write().publish_reply(&format!("Plan, {} steps:\n{plan_text}", steps.len()));
         let mut done: Vec<String> = Vec::new();
         let mut last: Option<AgentRunOutcome> = None;
+        // Writing and research steps don't need the screen: start them all now, side by side,
+        // while screen steps run one at a time (there is one mouse and keyboard).
+        let mut side: std::collections::BTreeMap<usize, tokio::task::JoinHandle<Option<String>>> = Default::default();
+        for (i, st) in steps.iter().enumerate() {
+            if crate::chain::is_text_step(st) {
+                let fut = crate::chain::text_step(self.providers.clone(), cfg.clone(), goal.clone(), st.clone());
+                side.insert(i, tokio::spawn(fut));
+            }
+        }
+        if !side.is_empty() {
+            self.live_status.write().thinking_text = format!("Running {} writing step(s) side by side", side.len());
+        }
+        let mut notes = String::new();
         for i in 0..steps.len() {
             if self.hub.is_cancelled() {
+                for (_, h) in side.iter() {
+                    h.abort();
+                }
                 break;
             }
-            let text = crate::chain::step_goal(&goal, &steps, i);
+            if let Some(h) = side.remove(&i) {
+                let res = h.await.ok().flatten();
+                match res {
+                    Some(t) => {
+                        self.live_status.write().publish_reply(&format!("Step {} of {} done: {}\n{}", i + 1, steps.len(), steps[i], t));
+                        notes.push_str(&format!("[{}]\n{}\n\n", steps[i], t));
+                        done.push(steps[i].clone());
+                        continue;
+                    }
+                    // No model could write it: let the screen agent try it instead.
+                    None => {}
+                }
+            }
+            let text = crate::chain::step_goal(&goal, &steps, i, &notes);
             let ev = SteerEvent::text_final(&text, text.split_whitespace().count());
             let mut out = self.run_with_events(ev, cfg.clone(), None, None, steer_rx).await?;
             let low = steps[i].to_lowercase();
@@ -409,6 +438,9 @@ impl AgentHarness {
             }
             done.push(steps[i].clone());
         }
+        for (_, h) in side.iter() {
+            h.abort();
+        }
         let msg = if done.len() == steps.len() {
             format!("All {} steps done:\n{plan_text}", steps.len())
         } else {
@@ -428,11 +460,11 @@ impl AgentHarness {
     ) -> Result<AgentRunOutcome> {
         let started = Instant::now();
         input.text = input.text.trim().to_string();
-        if input.is_final && resume.is_none() && !crate::chain::in_chain() {
+        if input.is_final && resume.is_none() && !crate::chain::in_chain() && !cfg.local.no_thinking {
             self.learn_missing_skills(&input.text, &cfg).await;
         }
         if input.is_final && resume.is_none() && pinned_hwnd.is_none() && !crate::chain::in_chain()
-            && crate::chain::is_big_goal(&input.text)
+            && !cfg.local.no_thinking && crate::chain::is_big_goal(&input.text)
         {
             if let Some(out) = Box::pin(self.run_chain(input.clone(), cfg.clone(), steer_rx)).await? {
                 return Ok(out);
@@ -2068,7 +2100,7 @@ impl AgentHarness {
                 break;
             }
             // Honor the user's chosen reasoning effort directly (no silent Low -> Medium slowdown!).
-            let turn_effort = cfg.reasoning_effort;
+            let turn_effort = if cfg.local.no_thinking { buadive_core::ReasoningEffort::Low } else { cfg.reasoning_effort };
             let native_form = cfg.provider == buadive_core::ProviderKind::Antigravity
                 && pending_images.is_empty() && last_snap.as_ref().is_some_and(|snap| {
                     let goal = input.text.to_ascii_lowercase();
