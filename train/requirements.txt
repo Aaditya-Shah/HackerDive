@@ -1,0 +1,8 @@
+torch
+transformers
+peft
+accelerate
+sentencepiece
+gguf
+numpy
+safetensors

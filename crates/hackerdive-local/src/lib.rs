@@ -15,6 +15,7 @@ pub mod hardware;
 pub mod hf;
 pub mod library;
 pub mod skills;
+pub mod training;
 
 use anyhow::{anyhow, Result};
 use engine::{Endpoint, Engine, EngineSettings};

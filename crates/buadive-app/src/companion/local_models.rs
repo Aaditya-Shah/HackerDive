@@ -244,7 +244,12 @@ impl ModelsHost for CompanionState {
         match hub().import(&path, mmproj.as_deref()) {
             Ok(m) => {
                 self.models_ui.import_path = TextEdit::new("");
-                self.models_note(true, format!("Added {}. It stays in its folder.", m.display()));
+                let shared = path.parent().map(|d| d.join("dataset.jsonl")).filter(|p| p.is_file());
+                let extra = match shared.map(|p| hackerdive_local::training::merge_from(&p)) {
+                    Some(Ok(n)) if n > 0 => format!(" Added its {n} training examples too, so you can keep training it."),
+                    _ => String::new(),
+                };
+                self.models_note(true, format!("Added {}. It stays in its folder.{extra}", m.display()));
             }
             Err(e) => self.models_note(false, format!("{e:#}")),
         }
@@ -313,6 +318,125 @@ impl ModelsHost for CompanionState {
                 self.models_note(true, format!("Deleted {}.{}", m.label(), if was_active { " Voice input is off until you pick another voice model." } else { "" }));
             }
             Err(e) => self.models_note(false, format!("Couldn't delete {}: {e}. Close anything using it and try again.", m.label())),
+        }
+    }
+
+    fn teaching(&self) -> bool {
+        crate::teach::is_running()
+    }
+
+    fn teach_start(&mut self) {
+        let name = self.models_ui.skill_topic.text.trim().to_string();
+        if name.is_empty() {
+            self.models_note(false, "Type a name for the task first, for example \"Export a PNG in Blender\".");
+            return;
+        }
+        match crate::teach::start() {
+            Ok(()) => self.models_note(true, format!("Recording \"{name}\". Do the task in its own window, then come back and press Stop and save.")),
+            Err(e) => self.models_note(false, format!("{e:#}")),
+        }
+    }
+
+    fn teach_stop(&mut self) {
+        let items = crate::teach::stop();
+        let name = self.models_ui.skill_topic.text.trim().to_string();
+        let name = if name.is_empty() { "Taught task".to_string() } else { name };
+        if items.is_empty() {
+            self.models_note(false, "Nothing was recorded. Do the task in another window while recording.");
+            return;
+        }
+        let body = crate::teach::steps_text(&items);
+        let steps: Vec<String> = body
+            .lines()
+            .map(|l| l.split_once(". ").map(|(_, r)| r).unwrap_or(l).to_string())
+            .filter(|l| !l.is_empty())
+            .collect();
+        let source = format!("taught by you on {}", chrono::Local::now().format("%Y-%m-%d"));
+        let body = format!("Do it the way it was shown:\n{body}");
+        match hackerdive_local::skills::save(&name, &[name.to_lowercase()], &source, &body) {
+            Ok(_) => {
+                let _ = hackerdive_local::training::add_example(&name, &steps, "teach");
+                self.models_ui.skill_topic = rune::TextEdit::new("");
+                self.models_note(true, format!("Saved \"{name}\" with {} steps. It's also a training example now.", steps.len()));
+            }
+            Err(e) => self.models_note(false, format!("{e:#}")),
+        }
+    }
+
+    fn train_state(&self) -> hackerdive_ui::TrainState {
+        let t = TRAIN.lock().unwrap();
+        hackerdive_ui::TrainState {
+            examples: hackerdive_local::training::count(),
+            tools_ready: t.tools_ready,
+            running: t.running,
+            log: t.log.iter().cloned().collect::<Vec<_>>().join("\n"),
+            last_model: t.last_model.as_ref().and_then(|p| p.file_name()).map(|f| f.to_string_lossy().into_owned()),
+        }
+    }
+
+    fn train_install_tools(&mut self) {
+        let Some(handle) = self.app_handle.clone() else { return };
+        let Some(py) = find_python() else {
+            self.models_note(false, "Python 3.10 or newer isn't installed. Get it from python.org (tick \"Add to PATH\"), then press Install training tools again. Or use Train online, which needs nothing on this PC.");
+            return;
+        };
+        let req = train_dir().join("requirements.txt");
+        start_job(handle, py, vec!["-m".into(), "pip".into(), "install".into(), "-r".into(), req.to_string_lossy().into_owned()], true);
+    }
+
+    fn train_local(&mut self) {
+        let Some(handle) = self.app_handle.clone() else { return };
+        let Some(py) = find_python() else {
+            TRAIN.lock().unwrap().tools_ready = Some(false);
+            self.models_note(false, "Python isn't installed, so training can't run on this PC. Install Python 3.10+ or use Train online.");
+            return;
+        };
+        let name = clean_name(&self.models_ui.train_name.text);
+        let out = hackerdive_local::training::root().join("out");
+        let quant = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("engine").join("llama-quantize.exe"))).unwrap_or_default();
+        let mut args = vec![
+            train_dir().join("hd_train.py").to_string_lossy().into_owned(),
+            "--data".into(), hackerdive_local::training::dataset_path().to_string_lossy().into_owned(),
+            "--name".into(), name.clone(),
+            "--out".into(), out.to_string_lossy().into_owned(),
+            "--quantize-exe".into(), quant.to_string_lossy().into_owned(),
+        ];
+        // Keep teaching the same model: continue from the last merged copy when there is one.
+        let merged = out.join(format!("{name}-merged"));
+        if merged.join("config.json").is_file() {
+            args.push("--base".into());
+            args.push(merged.to_string_lossy().into_owned());
+        }
+        if !python_has_tools(&py) {
+            TRAIN.lock().unwrap().tools_ready = Some(false);
+            self.models_note(false, "The training tools aren't installed yet. Press Install training tools first.");
+            return;
+        }
+        start_job(handle, py, args, false);
+    }
+
+    fn train_online(&mut self) {
+        match pack_online() {
+            Ok(dir) => {
+                open_with_system(&dir.to_string_lossy(), false);
+                open_with_system("https://colab.research.google.com/", false);
+                self.models_note(true, "Made hackerdive-training.zip. In Colab, open hd_train_colab.ipynb from that folder (File > Upload notebook), pick a T4 GPU and run the cells.");
+            }
+            Err(e) => self.models_note(false, format!("{e:#}")),
+        }
+    }
+
+    fn train_share(&mut self) {
+        let model = TRAIN.lock().unwrap().last_model.clone();
+        let Some(model) = model else { return };
+        match pack_share(&model) {
+            Ok(zip) => {
+                if let Some(d) = zip.parent() {
+                    open_with_system(&d.to_string_lossy(), false);
+                }
+                self.models_note(true, format!("Made {}. Anyone can unzip it and add the .gguf in Hacker Dive (Models > On this PC > Add a file); your examples come with it so they can keep training.", zip.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default()));
+            }
+            Err(e) => self.models_note(false, format!("{e:#}")),
         }
     }
 
@@ -468,4 +592,198 @@ fn open_with_system(path: &str, text_file: bool) {
     {
         let _ = (path, text_file);
     }
+}
+
+#[derive(Default)]
+struct TrainShared {
+    tools_ready: Option<bool>,
+    running: bool,
+    log: std::collections::VecDeque<String>,
+    last_model: Option<std::path::PathBuf>,
+}
+
+static TRAIN: std::sync::Mutex<TrainShared> = std::sync::Mutex::new(TrainShared {
+    tools_ready: None,
+    running: false,
+    log: std::collections::VecDeque::new(),
+    last_model: None,
+});
+
+fn train_dir() -> std::path::PathBuf {
+    std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("train"))).unwrap_or_else(|| "train".into())
+}
+
+fn clean_name(raw: &str) -> String {
+    let s: String = raw.trim().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+    if s.is_empty() { "MyDive".into() } else { s.chars().take(40).collect() }
+}
+
+fn command(prog: &[String]) -> std::process::Command {
+    let mut c = std::process::Command::new(&prog[0]);
+    c.args(&prog[1..]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000);
+    }
+    c
+}
+
+fn find_python() -> Option<Vec<String>> {
+    let tries: [&[&str]; 3] = [&["py", "-3"], &["python"], &["python3"]];
+    for t in tries {
+        let prog: Vec<String> = t.iter().map(|s| s.to_string()).collect();
+        let mut c = command(&prog);
+        c.args(["-c", "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)"]);
+        if c.output().map(|o| o.status.success()).unwrap_or(false) {
+            return Some(prog);
+        }
+    }
+    None
+}
+
+fn python_has_tools(py: &[String]) -> bool {
+    let mut c = command(py);
+    c.args(["-c", "import torch, transformers, peft, gguf, sentencepiece"]);
+    let ok = c.output().map(|o| o.status.success()).unwrap_or(false);
+    TRAIN.lock().unwrap().tools_ready = Some(ok);
+    ok
+}
+
+/// Run Python (pip or the trainer) in the background, keeping the last lines of its output.
+fn start_job(handle: rune::AppHandle<CompanionState>, py: Vec<String>, args: Vec<String>, installing: bool) {
+    {
+        let mut t = TRAIN.lock().unwrap();
+        if t.running {
+            return;
+        }
+        t.running = true;
+        t.log.clear();
+        t.log.push_back(if installing { "Installing training tools…".into() } else { "Starting training…".into() });
+    }
+    std::thread::spawn(move || {
+        use std::io::BufRead;
+        let mut c = command(&py);
+        c.args(&args).env("PYTHONUNBUFFERED", "1").stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+        let result = c.spawn().map(|mut child| {
+            let err = child.stderr.take();
+            let errs = std::thread::spawn(move || {
+                let mut last = Vec::new();
+                if let Some(e) = err {
+                    for line in std::io::BufReader::new(e).lines().map_while(Result::ok) {
+                        last.push(line);
+                        if last.len() > 4 {
+                            last.remove(0);
+                        }
+                    }
+                }
+                last
+            });
+            if let Some(out) = child.stdout.take() {
+                for line in std::io::BufReader::new(out).lines().map_while(Result::ok) {
+                    let mut t = TRAIN.lock().unwrap();
+                    if let Some(p) = line.split_once("DONE ").map(|(_, p)| p.trim().to_string()) {
+                        t.last_model = Some(p.into());
+                    }
+                    if line.starts_with('[') || installing {
+                        t.log.push_back(line);
+                        while t.log.len() > 6 {
+                            t.log.pop_front();
+                        }
+                    }
+                    drop(t);
+                    handle.update(|_, _| {});
+                }
+            }
+            let ok = child.wait().map(|s| s.success()).unwrap_or(false);
+            (ok, errs.join().unwrap_or_default())
+        });
+        let mut t = TRAIN.lock().unwrap();
+        t.running = false;
+        match result {
+            Ok((true, _)) if installing => {
+                t.tools_ready = Some(true);
+                t.log.push_back("Training tools installed. Press Train on this PC.".into());
+            }
+            Ok((true, _)) => {
+                if let Some(p) = t.last_model.clone() {
+                    match hackerdive_local::hub().import(&p, None) {
+                        Ok(_) => t.log.push_back("Added to On this PC. Press Use to run it.".into()),
+                        Err(e) => t.log.push_back(format!("Trained, but couldn't add it: {e:#}")),
+                    }
+                }
+            }
+            Ok((false, errs)) => {
+                t.log.push_back("It stopped with an error:".into());
+                t.log.extend(errs);
+            }
+            Err(e) => t.log.push_back(format!("Couldn't start Python: {e}")),
+        }
+        while t.log.len() > 8 {
+            t.log.pop_front();
+        }
+        drop(t);
+        handle.update(|_, _| {});
+    });
+}
+
+fn zip_add_dir(z: &mut zip::ZipWriter<std::fs::File>, dir: &std::path::Path, prefix: &str) -> anyhow::Result<()> {
+    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    for e in std::fs::read_dir(dir)?.flatten() {
+        let p = e.path();
+        let name = format!("{prefix}{}", e.file_name().to_string_lossy());
+        if p.is_dir() {
+            if e.file_name() == "__pycache__" {
+                continue;
+            }
+            zip_add_dir(z, &p, &format!("{name}/"))?;
+        } else {
+            z.start_file(name, opts)?;
+            std::io::copy(&mut std::fs::File::open(&p)?, z)?;
+        }
+    }
+    Ok(())
+}
+
+fn pack_online() -> anyhow::Result<std::path::PathBuf> {
+    let root = hackerdive_local::training::root();
+    let data = hackerdive_local::training::dataset_path();
+    anyhow::ensure!(data.is_file(), "No training examples yet. Teach a task or finish a chain first.");
+    let dir = root.join("online");
+    std::fs::create_dir_all(&dir)?;
+    let mut z = zip::ZipWriter::new(std::fs::File::create(dir.join("hackerdive-training.zip"))?);
+    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    z.start_file("dataset.jsonl", opts)?;
+    std::io::copy(&mut std::fs::File::open(&data)?, &mut z)?;
+    let train = train_dir();
+    z.start_file("hd_train.py", opts)?;
+    std::io::copy(&mut std::fs::File::open(train.join("hd_train.py"))?, &mut z)?;
+    zip_add_dir(&mut z, &train.join("llama"), "llama/")?;
+    z.finish()?;
+    std::fs::copy(train.join("hd_train_colab.ipynb"), dir.join("hd_train_colab.ipynb"))?;
+    Ok(dir)
+}
+
+fn pack_share(model: &std::path::Path) -> anyhow::Result<std::path::PathBuf> {
+    let stem = model.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "model".into());
+    let dir = hackerdive_local::training::root().join("share");
+    std::fs::create_dir_all(&dir)?;
+    let zip_path = dir.join(format!("{stem}-share.zip"));
+    let mut z = zip::ZipWriter::new(std::fs::File::create(&zip_path)?);
+    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    z.start_file(format!("{stem}/{}", model.file_name().unwrap_or_default().to_string_lossy()), opts)?;
+    std::io::copy(&mut std::fs::File::open(model)?, &mut z)?;
+    let data = hackerdive_local::training::dataset_path();
+    if data.is_file() {
+        z.start_file(format!("{stem}/dataset.jsonl"), opts)?;
+        std::io::copy(&mut std::fs::File::open(&data)?, &mut z)?;
+    }
+    let base = stem.rsplit_once('-').map(|(b, _)| b).unwrap_or(&stem);
+    let readme = model.with_file_name(format!("{base}-README.md"));
+    if readme.is_file() {
+        z.start_file(format!("{stem}/README.md"), opts)?;
+        std::io::copy(&mut std::fs::File::open(&readme)?, &mut z)?;
+    }
+    z.finish()?;
+    Ok(zip_path)
 }

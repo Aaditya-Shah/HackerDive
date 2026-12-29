@@ -44,6 +44,10 @@ fn copy_app(source: &Path, target: &Path, shortcut: &Path) -> Result<()> {
         if engine.is_dir() && src_dir != folder {
             copy_dir(&engine, &folder.join("engine")).context("Could not copy the built-in AI engine")?;
         }
+        let train = src_dir.join("train");
+        if train.is_dir() && src_dir != folder {
+            copy_dir(&train, &folder.join("train")).context("Could not copy the model trainer")?;
+        }
     }
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().context("Could not initialize Windows shortcuts")?;

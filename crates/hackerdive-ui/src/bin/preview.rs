@@ -63,6 +63,16 @@ impl ModelsHost for Demo {
     fn skill_edit(&mut self, _: String) {}
     fn skill_delete(&mut self, _: String) {}
     fn skills_folder(&mut self) {}
+    fn teaching(&self) -> bool { false }
+    fn teach_start(&mut self) {}
+    fn teach_stop(&mut self) {}
+    fn train_state(&self) -> hackerdive_ui::TrainState {
+        hackerdive_ui::TrainState { examples: 24, tools_ready: Some(true), running: false, log: "[14:02:11] epoch 3/3: loss 0.4120\n[14:02:40] DONE MyDive-Q4_K_M.gguf".into(), last_model: Some("MyDive-Q4_K_M.gguf".into()) }
+    }
+    fn train_install_tools(&mut self) {}
+    fn train_local(&mut self) {}
+    fn train_online(&mut self) {}
+    fn train_share(&mut self) {}
 }
 
 const GB: u64 = 1 << 30;

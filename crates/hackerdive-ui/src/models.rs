@@ -31,6 +31,7 @@ pub struct ModelsUi {
     pub skill_topic: TextEdit,
     pub skill_busy: Option<String>,
     pub confirm_skill_delete: Option<String>,
+    pub train_name: TextEdit,
 }
 
 impl Default for ModelsUi {
@@ -52,6 +53,7 @@ impl Default for ModelsUi {
             skill_topic: TextEdit::new(""),
             skill_busy: None,
             confirm_skill_delete: None,
+            train_name: TextEdit::new("MyDive"),
         }
     }
 }
@@ -123,6 +125,28 @@ pub trait ModelsHost: 'static {
     fn skill_edit(&mut self, path: String);
     fn skill_delete(&mut self, path: String);
     fn skills_folder(&mut self);
+    /// Teach mode: record the user's own clicks and keys as a skill.
+    fn teaching(&self) -> bool;
+    fn teach_start(&mut self);
+    fn teach_stop(&mut self);
+    /// Train my model.
+    fn train_state(&self) -> TrainState;
+    fn train_install_tools(&mut self);
+    fn train_local(&mut self);
+    fn train_online(&mut self);
+    fn train_share(&mut self);
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct TrainState {
+    pub examples: usize,
+    /// None until checked; Some(false) when Python or its packages are missing.
+    pub tools_ready: Option<bool>,
+    pub running: bool,
+    /// Last lines of the trainer's output.
+    pub log: String,
+    /// The most recent model this PC trained.
+    pub last_model: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -164,6 +188,7 @@ pub fn page<S: ModelsHost>(s: &S, k: &Kit) -> El {
     body = body.child(installed_card(s, &hv, k));
     body = body.child(discover_card(s, &hv, k));
     body = body.child(skills_card(s, k));
+    body = body.child(train_card(s, k));
     body = body.child(voice_card(s, k));
     body = body.child(helpers_card(s, k));
     body = body.child(settings_card(s, k));
@@ -1286,6 +1311,42 @@ fn skills_card<S: ModelsHost>(s: &S, k: &Kit) -> El {
     if let Some(t) = &busy {
         c = c.child(small(format!("Reading {t}'s docs with your helper. This takes up to a couple of minutes."), info()));
     }
+    let teaching = s.teaching();
+    c = c.child(
+        row()
+            .w_full()
+            .gap(10.0)
+            .items_center()
+            .px(12.0)
+            .py(10.0)
+            .radius(10.0)
+            .fill(if teaching { danger().alpha(0.12) } else { bg_code() })
+            .border(1.0, if teaching { danger().alpha(0.6) } else { border_subtle() })
+            .child(
+                col()
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(0.0)
+                    .gap(2.0)
+                    .child(text(if teaching { "Recording… do the task now" } else { "Teach by doing" }).font(inter(13.0, 600.0).lh(16.0)).color(text_primary()))
+                    .child(small(
+                        if teaching {
+                            "Every click, shortcut and typed word in other windows is noted. Passwords are never written down. Press Stop when you're done."
+                        } else {
+                            "Type a name above, press Start, then do the task once yourself. It becomes a skill you can edit and share, and a training example."
+                        },
+                        text_dim(),
+                    ).wrap()),
+            )
+            .child(
+                Button::new(if teaching { "Stop and save" } else { "Start teaching" })
+                    .variant(if teaching { ButtonVariant::Danger } else { ButtonVariant::Contrast })
+                    .control_size(ControlSize::Regular)
+                    .on_press(|s: &mut S| if s.teaching() { s.teach_stop() } else { s.teach_start() })
+                    .build(k)
+                    .key("hd-teach"),
+            ),
+    );
     let mut list = col().w_full().gap(6.0);
     for r in rows.iter() {
         let path = r.path.clone();
@@ -1358,6 +1419,94 @@ fn skills_card<S: ModelsHost>(s: &S, k: &Kit) -> El {
     card(
         "Skills",
         Some("How-to notes for apps like Blender or AutoCAD: menus, shortcuts and scripts. They help small models do tools they weren't trained on."),
+        c,
+    )
+}
+
+fn train_card<S: ModelsHost>(s: &S, k: &Kit) -> El {
+    let t = s.train_state();
+    let mut c = col().w_full().gap(10.0);
+    c = c.child(
+        row()
+            .gap(14.0)
+            .items_center()
+            .child(text(format!("{}", t.examples)).font(inter(26.0, 700.0).lh(30.0)).color(if t.examples > 0 { accent() } else { text_muted() }))
+            .child(
+                col()
+                    .gap(2.0)
+                    .child(text("training examples").font(inter(13.0, 600.0).lh(16.0)).color(text_primary()))
+                    .child(small("Added by Teach mode, by chains that worked and by models other people share. 20 or more gives a noticeable change.", text_dim()).wrap()),
+            ),
+    );
+    c = c.child(
+        row()
+            .w_full()
+            .gap(8.0)
+            .items_center()
+            .child(
+                TextInput::new(&s.ui().train_name)
+                    .width(Some(180.0))
+                    .placeholder("Model name")
+                    .on_edit(|s: &mut S| &mut s.ui_mut().train_name)
+                    .build(k)
+                    .label("Model name"),
+            )
+            .child(if t.tools_ready == Some(false) {
+                Button::new("Install training tools")
+                    .variant(ButtonVariant::Neutral)
+                    .control_size(ControlSize::Regular)
+                    .disabled(t.running)
+                    .on_press(|s: &mut S| s.train_install_tools())
+                    .build(k)
+                    .key("hd-train-install")
+            } else {
+                Button::new(if t.running { "Training…" } else { "Train on this PC" })
+                    .variant(ButtonVariant::Contrast)
+                    .control_size(ControlSize::Regular)
+                    .disabled(t.running || t.examples == 0)
+                    .on_press(|s: &mut S| s.train_local())
+                    .build(k)
+                    .key("hd-train-local")
+            })
+            .child(
+                Button::new("Train online (free GPU)")
+                    .variant(ButtonVariant::Neutral)
+                    .control_size(ControlSize::Regular)
+                    .disabled(t.examples == 0)
+                    .on_press(|s: &mut S| s.train_online())
+                    .build(k)
+                    .key("hd-train-online"),
+            )
+            .child(
+                Button::new("Share model")
+                    .variant(ButtonVariant::GhostMuted)
+                    .control_size(ControlSize::Regular)
+                    .disabled(t.last_model.is_none())
+                    .on_press(|s: &mut S| s.train_share())
+                    .build(k)
+                    .key("hd-train-share"),
+            ),
+    );
+    if t.tools_ready == Some(false) {
+        c = c.child(small("Training on this PC needs Python 3.10+ with PyTorch (about 3 GB to install). An NVIDIA GPU makes it fast; on CPU only tiny runs are practical, so Train online is the better choice there.", warn()).wrap());
+    }
+    if !t.log.is_empty() {
+        c = c.child(
+            col()
+                .w_full()
+                .px(12.0)
+                .py(10.0)
+                .radius(8.0)
+                .fill(bg_code())
+                .child(small(t.log.clone(), text_muted()).wrap()),
+        );
+    }
+    if let Some(m) = &t.last_model {
+        c = c.child(small(format!("Last trained: {m}. It's in On this PC; press Use to run it."), accent()).wrap());
+    }
+    card(
+        "Train my model",
+        Some("Fine-tunes a small open model (Qwen2.5 1.5B by default) on what you've taught Hacker Dive, and saves it as your own model file. It adapts an existing model; it doesn't build one from nothing."),
         c,
     )
 }

@@ -225,7 +225,7 @@ dependencies = [
 
 [[package]]
 name = "buadive-agent"
-version = "3.5.1"
+version = "3.6.0"
 dependencies = [
  "anyhow",
  "buadive-core",
@@ -251,7 +251,7 @@ dependencies = [
 
 [[package]]
 name = "buadive-app"
-version = "3.5.1"
+version = "3.6.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -294,7 +294,7 @@ dependencies = [
 
 [[package]]
 name = "buadive-core"
-version = "3.5.1"
+version = "3.6.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -309,7 +309,7 @@ dependencies = [
 
 [[package]]
 name = "buadive-cursor"
-version = "3.5.1"
+version = "3.6.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -339,7 +339,7 @@ dependencies = [
 
 [[package]]
 name = "buadive-providers"
-version = "3.5.1"
+version = "3.6.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -357,7 +357,7 @@ dependencies = [
 
 [[package]]
 name = "buadive-uia"
-version = "3.5.1"
+version = "3.6.0"
 dependencies = [
  "anyhow",
  "buadive-core",
@@ -379,7 +379,7 @@ dependencies = [
 
 [[package]]
 name = "buadive-voice"
-version = "3.5.1"
+version = "3.6.0"
 dependencies = [
  "anyhow",
  "buadive-core",
@@ -925,10 +925,11 @@ checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
 name = "hackerdive-local"
-version = "3.5.1"
+version = "3.6.0"
 dependencies = [
  "anyhow",
  "buadive-core",
+ "chrono",
  "parking_lot",
  "reqwest",
  "serde",
@@ -941,7 +942,7 @@ dependencies = [
 
 [[package]]
 name = "hackerdive-ui"
-version = "3.5.1"
+version = "3.6.0"
 dependencies = [
  "anyhow",
  "buadive-core",

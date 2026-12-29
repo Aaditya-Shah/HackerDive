@@ -12,6 +12,7 @@ mod mcp;
 mod notch;
 mod startup;
 mod models_cli;
+mod teach;
 
 use anyhow::Result;
 use buadive_agent::{

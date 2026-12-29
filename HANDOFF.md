@@ -54,3 +54,9 @@ Stage 1 adds a built-in AI engine so the agent works with no account or API key.
 ## 3.5.0: Thinking switch and multi-task
 - `LocalConfig.no_thinking` (Models page > Active model > Thinking): off forces Low effort (no reasoning tokens on local models, Low effort on cloud), skips the chain planner and skill learning. Saved skills still apply.
 - Chains: writing/research steps (`chain::is_text_step`) start at once in parallel through helpers/cloud/local engine (`chain::text_step`); screen steps run one at a time and get earlier results as notes. One Stop stops the whole chain.
+
+## 3.6.0: Teach mode and Train my model
+- Teach mode (`buadive-app/src/teach.rs`, Windows): low-level mouse/keyboard hooks (injected events and Hacker Dive's own window ignored), UI Automation names the clicked element; password fields and sign-in/bank windows are masked. Stop saves a skill and a training example.
+- Training data: `hackerdive-local/src/training.rs` → %LOCALAPPDATA%\HackerDive\training\dataset.jsonl (chat format, goal → {"steps":[...]}). Added by Teach mode, by chains that worked, and merged from a shared model's dataset.jsonl on import.
+- Trainer: `train/hd_train.py` (LoRA on Qwen2.5-1.5B-Instruct by default, merge, llama.cpp convert to GGUF, llama-quantize). `train/hd_train_colab.ipynb` for a free Colab GPU. Shipped in the zip's `train` folder; llama-quantize.exe in `engine`. App: Train my model card (install tools via pip, train locally, pack for Colab, share zip of GGUF + dataset).
+- Verified here: tiny random Llama + 12 examples → LoRA (loss 5.48→4.80) → merged → GGUF → Q8_0 → llama-server answers in the learned {"steps":[...]} shape. Needs a real base model download on the user's side.

@@ -303,6 +303,7 @@ pub fn remember_run(goal: &str, steps: &[String]) {
     }
     let source = format!("saved from a run that worked on {}", chrono::Local::now().format("%Y-%m-%d"));
     let _ = hackerdive_local::skills::save(&name, &keywords, &source, &body);
+    let _ = hackerdive_local::training::add_example(goal, steps, "run");
 }
 
 /// What one step's task is told: the step, plus the whole goal for context.
