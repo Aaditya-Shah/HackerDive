@@ -76,7 +76,7 @@ pub fn parse_steps(raw: &str) -> Vec<String> {
 /// Ask for a step list. Helpers (cloud providers) plan first when set, since they plan best;
 /// otherwise the chosen provider, or the built-in engine.
 pub async fn plan(base: &ProviderEngine, cfg: &AppConfig, helpers: &[ProviderKind], goal: &str) -> Vec<String> {
-    let user = format!("Goal: {goal}");
+    let user = format!("Goal: {goal}{}", hackerdive_local::skills::for_goal(goal));
     let limit = Duration::from_secs(match cfg.local.fallback_timeout_secs { 0 => 60, n => n as u64 });
     let mut order: Vec<ProviderKind> = helpers.to_vec();
     if !cfg.provider.is_local() {
@@ -133,6 +133,87 @@ async fn plan_local(cfg: &AppConfig, user: &str) -> Vec<String> {
     parse_steps(v.pointer("/choices/0/message/content").and_then(Value::as_str).unwrap_or(""))
 }
 
+const LEARN_PROMPT: &str = "You write skill notes for Hacker Dive, an agent that controls a Windows PC with mouse and keyboard.\n\
+Write a practical skill note for the tool the user names. Use its official documentation (search the web if you can).\n\
+Include: how to open it on Windows; the main menu paths; essential keyboard shortcuts; numbered steps for the 3 to 5 most common tasks; \
+and, if it has a scripting console (for example Blender's Python console, AutoCAD's command line, FreeCAD macros), a short ready-to-paste script and exactly where to paste it.\n\
+Never include passwords, keys or personal data. Plain Markdown, under 400 words.\n\
+First line exactly: keywords: <4 to 8 comma-separated words people use to ask for this tool>";
+
+/// Ask a cloud provider (helpers first) to write a skill for a tool, then save it on this PC.
+pub async fn learn_skill(base: &ProviderEngine, cfg: &AppConfig, topic: &str) -> anyhow::Result<std::path::PathBuf> {
+    let topic = topic.trim();
+    anyhow::ensure!(!topic.is_empty(), "Type the app or website to learn, for example Blender");
+    let mut order: Vec<ProviderKind> = cfg.local.fallback.iter().filter(|p| !p.is_local()).cloned().collect();
+    if !cfg.provider.is_local() && !order.contains(&cfg.provider) {
+        order.insert(0, cfg.provider.clone());
+    }
+    anyhow::ensure!(!order.is_empty(), "Learning a skill needs a cloud helper. Pick one under Helpers on the Models page, or add the skill yourself.");
+    let limit = Duration::from_secs(match cfg.local.fallback_timeout_secs { 0 => 120, n => (n as u64).max(90) });
+    let mut last = anyhow::anyhow!("No helper answered");
+    for kind in order {
+        let fallback = buadive_providers::discovery::fallback_models(&kind).first().map(|m| m.id.clone()).unwrap_or_default();
+        let model = if kind == cfg.provider { cfg.model.clone() } else { cfg.model_for(&kind, &fallback) };
+        let req = TurnRequest {
+            system_prompt: LEARN_PROMPT.to_string(),
+            prompt: format!("Tool: {topic}"),
+            images: Vec::new(),
+            model,
+            effort: ReasoningEffort::Medium,
+            new_session: true,
+        };
+        let engine = base.for_account(cfg.account_id(&kind));
+        match tokio::time::timeout(limit, engine.send_turn(&kind, cfg.api_for(&kind), &req, None)).await {
+            Ok(Ok(r)) => {
+                let (keywords, body) = split_learned(topic, &r.raw_text);
+                if body.split_whitespace().count() < 30 {
+                    last = anyhow::anyhow!("{} gave too short an answer", kind.short_name());
+                    continue;
+                }
+                let source = format!("learned with {} on {}", kind.short_name(), chrono::Local::now().format("%Y-%m-%d"));
+                return hackerdive_local::skills::save(&title_case(topic), &keywords, &source, &body);
+            }
+            Ok(Err(e)) => last = e,
+            Err(_) => last = anyhow::anyhow!("{} took too long", kind.short_name()),
+        }
+    }
+    Err(last)
+}
+
+fn title_case(s: &str) -> String {
+    s.split_whitespace()
+        .map(|w| {
+            let mut c = w.chars();
+            match c.next() {
+                Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Separate the "keywords:" line from the note; the tool's own name is always a keyword.
+pub fn split_learned(topic: &str, raw: &str) -> (Vec<String>, String) {
+    let mut keywords = vec![topic.trim().to_lowercase()];
+    let mut body = Vec::new();
+    for line in raw.trim().trim_start_matches("```markdown").trim_start_matches("```").lines() {
+        let l = line.trim().trim_start_matches(['*', '#', ' ']);
+        if keywords.len() == 1 && l.to_ascii_lowercase().starts_with("keywords:") {
+            for k in l[9..].split(',') {
+                let k = k.trim().trim_matches(['*', '`', '.']).to_lowercase();
+                if k.len() >= 3 && !keywords.contains(&k) {
+                    keywords.push(k);
+                }
+            }
+            continue;
+        }
+        body.push(line);
+    }
+    let body = body.join("\n").trim().trim_end_matches("```").trim().to_string();
+    (keywords.into_iter().take(9).collect(), body)
+}
+
 /// What one step's task is told: the step, plus the whole goal for context.
 pub fn step_goal(goal: &str, steps: &[String], i: usize) -> String {
     format!("Step {} of {}: {}\n(Part of the bigger goal: \"{}\". Do only this step, then say done.)", i + 1, steps.len(), steps[i], goal)
@@ -149,6 +230,13 @@ mod tests {
         assert!(!is_big_goal("open paint"));
         assert!(!is_big_goal("draw a cat in paint"));
         assert!(!is_big_goal("search for rust tutorials on youtube"));
+    }
+
+    #[test]
+    fn splits_learned_notes() {
+        let (k, b) = split_learned("Blender", "keywords: blender, 3d, Render, uv\n# Blender\nPress F3 to search.");
+        assert_eq!(k, vec!["blender", "render"]);
+        assert!(b.starts_with("# Blender"));
     }
 
     #[test]

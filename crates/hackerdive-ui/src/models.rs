@@ -28,6 +28,9 @@ pub struct ModelsUi {
     pub token_edit: TextEdit,
     pub confirm_delete: Option<String>,
     pub note: Option<(bool, String)>,
+    pub skill_topic: TextEdit,
+    pub skill_busy: Option<String>,
+    pub confirm_skill_delete: Option<String>,
 }
 
 impl Default for ModelsUi {
@@ -46,6 +49,9 @@ impl Default for ModelsUi {
             token_edit: TextEdit::new(""),
             confirm_delete: None,
             note: None,
+            skill_topic: TextEdit::new(""),
+            skill_busy: None,
+            confirm_skill_delete: None,
         }
     }
 }
@@ -108,6 +114,24 @@ pub trait ModelsHost: 'static {
     /// Speak a short summary when a task ends.
     fn talk_back(&self) -> bool;
     fn set_talk_back(&mut self, on: bool);
+    /// Saved skills (how-to notes for apps and sites).
+    fn skills(&self) -> Vec<SkillRow>;
+    /// Ask a cloud helper to learn the app named in `ui.skill_topic`.
+    fn skill_learn(&mut self);
+    /// Make an empty skill named in `ui.skill_topic` and open it for editing.
+    fn skill_new(&mut self);
+    fn skill_edit(&mut self, path: String);
+    fn skill_delete(&mut self, path: String);
+    fn skills_folder(&mut self);
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SkillRow {
+    pub name: String,
+    pub keywords: String,
+    pub source: String,
+    pub words: usize,
+    pub path: String,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -139,6 +163,7 @@ pub fn page<S: ModelsHost>(s: &S, k: &Kit) -> El {
     }
     body = body.child(installed_card(s, &hv, k));
     body = body.child(discover_card(s, &hv, k));
+    body = body.child(skills_card(s, k));
     body = body.child(voice_card(s, k));
     body = body.child(helpers_card(s, k));
     body = body.child(settings_card(s, k));
@@ -1203,5 +1228,124 @@ fn helpers_card<S: ModelsHost>(s: &S, k: &Kit) -> El {
         "Helpers when the built-in model is stuck",
         Some("Small local models can't do everything. Pick cloud providers to take over hard steps such as Blender, AutoCAD or free drawing."),
         content,
+    )
+}
+
+fn skills_card<S: ModelsHost>(s: &S, k: &Kit) -> El {
+    let ui = s.ui();
+    let busy = ui.skill_busy.clone();
+    let rows = s.skills();
+    let mut c = col().w_full().gap(10.0);
+    c = c.child(
+        row()
+            .w_full()
+            .gap(8.0)
+            .items_center()
+            .child(
+                TextInput::new(&ui.skill_topic)
+                    .width(None)
+                    .placeholder("App or website, e.g. Blender, AutoCAD, YouTube Studio, Google Flow")
+                    .on_edit(|s: &mut S| &mut s.ui_mut().skill_topic)
+                    .on_submit(|s: &mut S, _| s.skill_learn())
+                    .build(k)
+                    .label("Skill to learn")
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(0.0),
+            )
+            .child(
+                Button::new(if busy.is_some() { "Learning…" } else { "Learn from docs" })
+                    .disabled(busy.is_some())
+                    .variant(ButtonVariant::Contrast)
+                    .control_size(ControlSize::Regular)
+                    .on_press(|s: &mut S| s.skill_learn())
+                    .build(k)
+                    .key("hd-skill-learn"),
+            )
+            .child(
+                Button::new("Write my own")
+                    .variant(ButtonVariant::Neutral)
+                    .control_size(ControlSize::Regular)
+                    .on_press(|s: &mut S| s.skill_new())
+                    .build(k)
+                    .key("hd-skill-new"),
+            ),
+    );
+    if let Some(t) = &busy {
+        c = c.child(small(format!("Reading {t}'s docs with your helper. This takes up to a couple of minutes."), info()));
+    }
+    let mut list = col().w_full().gap(6.0);
+    for r in rows.iter() {
+        let path = r.path.clone();
+        let p2 = r.path.clone();
+        let p3 = r.path.clone();
+        let confirming = ui.confirm_skill_delete.as_deref() == Some(r.path.as_str());
+        let mut actions = row().gap(6.0).items_center().child(
+            Button::new("Edit")
+                .variant(ButtonVariant::Neutral)
+                .control_size(ControlSize::Small)
+                .on_press(move |s: &mut S| s.skill_edit(path.clone()))
+                .build(k)
+                .key(format!("hd-skill-edit-{}", r.path)),
+        );
+        actions = if confirming {
+            actions.child(
+                Button::new("Delete for good")
+                    .variant(ButtonVariant::Danger)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |s: &mut S| s.skill_delete(p2.clone()))
+                    .build(k)
+                    .key(format!("hd-skill-del2-{}", r.path)),
+            )
+        } else {
+            actions.child(
+                Button::new("Delete")
+                    .variant(ButtonVariant::GhostMuted)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |s: &mut S| s.ui_mut().confirm_skill_delete = Some(p3.clone()))
+                    .build(k)
+                    .key(format!("hd-skill-del-{}", r.path)),
+            )
+        };
+        list = list.child(
+            row()
+                .w_full()
+                .px(12.0)
+                .py(10.0)
+                .gap(10.0)
+                .items_center()
+                .radius(10.0)
+                .fill(bg_code())
+                .border(1.0, border_subtle())
+                .child(
+                    col()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .gap(2.0)
+                        .child(text(r.name.clone()).font(inter(13.0, 600.0).lh(16.0)).color(text_primary()))
+                        .child(small(format!("Used when a task says: {}", r.keywords), text_muted()).truncate())
+                        .child(small(format!("{} · {} words", if r.source.is_empty() { "written by you" } else { r.source.as_str() }, r.words), text_dim())),
+                )
+                .child(actions),
+        );
+    }
+    if rows.is_empty() {
+        list = list.child(small("No skills yet. Learn one from the docs, or write your own. Hacker Dive also learns an app by itself the first time a task names it, if you've set a helper.", text_dim()).wrap());
+    }
+    c = c.child(list).child(
+        row().gap(8.0).items_center().child(
+            Button::new("Open skills folder")
+                .variant(ButtonVariant::GhostMuted)
+                .control_size(ControlSize::Small)
+                .on_press(|s: &mut S| s.skills_folder())
+                .build(k)
+                .key("hd-skills-folder"),
+        ).child(small("Skills are plain text files on this PC. A skill is added to the model's instructions only when a task names its keywords.", text_dim()).wrap()),
+    );
+    card(
+        "Skills",
+        Some("How-to notes for apps like Blender or AutoCAD: menus, shortcuts and scripts. They help small models do tools they weren't trained on."),
+        c,
     )
 }

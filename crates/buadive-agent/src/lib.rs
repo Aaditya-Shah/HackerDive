@@ -7,6 +7,7 @@ mod templates;
 mod gui_agent;
 pub mod talk;
 mod chain;
+pub use chain::learn_skill;
 pub mod arena;
 pub mod controller;
 pub mod executor;

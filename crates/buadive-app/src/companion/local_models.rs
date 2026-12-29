@@ -320,6 +320,78 @@ impl ModelsHost for CompanionState {
         self.cfg_snapshot.voice.feedback_mode != buadive_core::VoiceFeedbackMode::Silent
     }
 
+    fn skills(&self) -> Vec<hackerdive_ui::SkillRow> {
+        hackerdive_local::skills::list()
+            .into_iter()
+            .map(|k| hackerdive_ui::SkillRow {
+                words: k.body.split_whitespace().count(),
+                keywords: k.keywords.join(", "),
+                name: k.name,
+                source: k.source,
+                path: k.path.to_string_lossy().into_owned(),
+            })
+            .collect()
+    }
+
+    fn skill_learn(&mut self) {
+        let topic = self.models_ui.skill_topic.text.trim().to_string();
+        if topic.is_empty() {
+            self.models_note(false, "Type the app or website to learn first, for example Blender.");
+            return;
+        }
+        if self.models_ui.skill_busy.is_some() {
+            return;
+        }
+        let (Some(deps), Some(handle)) = (self.deps.clone(), self.app_handle.clone()) else { return };
+        let cfg = self.cfg_snapshot.clone();
+        self.models_ui.skill_busy = Some(topic.clone());
+        let rt = deps.runtime.clone();
+        rt.spawn(async move {
+            let res = buadive_agent::learn_skill(&deps.harness.providers, &cfg, &topic).await;
+            handle.update(move |s, _| {
+                s.models_ui.skill_busy = None;
+                match res {
+                    Ok(_) => {
+                        s.models_ui.skill_topic = rune::TextEdit::new("");
+                        s.models_note(true, format!("Learned {topic}. Read it with Edit, and change or delete anything that looks wrong."));
+                    }
+                    Err(e) => s.models_note(false, format!("Couldn't learn {topic}: {e:#}")),
+                }
+            });
+        });
+    }
+
+    fn skill_new(&mut self) {
+        let name = self.models_ui.skill_topic.text.trim().to_string();
+        let name = if name.is_empty() { "My skill".to_string() } else { name };
+        let body = "Write how to do it, one step per line. For example:\n1. Open the app from the Start menu.\n2. Use File > New.\n\nKeyboard shortcuts:\n- Ctrl+S saves.\n\nScript (optional): paste a script and say where it goes.";
+        match hackerdive_local::skills::save(&name, &[name.to_lowercase()], "", body) {
+            Ok(p) => {
+                self.models_ui.skill_topic = rune::TextEdit::new("");
+                self.skill_edit(p.to_string_lossy().into_owned());
+            }
+            Err(e) => self.models_note(false, format!("{e:#}")),
+        }
+    }
+
+    fn skill_edit(&mut self, path: String) {
+        open_with_system(&path, true);
+    }
+
+    fn skill_delete(&mut self, path: String) {
+        self.models_ui.confirm_skill_delete = None;
+        match hackerdive_local::skills::delete(std::path::Path::new(&path)) {
+            Ok(()) => self.models_note(true, "Skill deleted."),
+            Err(e) => self.models_note(false, format!("{e:#}")),
+        }
+    }
+
+    fn skills_folder(&mut self) {
+        let dir = hackerdive_local::skills::root();
+        let _ = std::fs::create_dir_all(&dir);
+        open_with_system(&dir.to_string_lossy(), false);
+    }
+
     fn set_talk_back(&mut self, on: bool) {
         self.cfg_snapshot.voice.feedback_mode =
             if on { buadive_core::VoiceFeedbackMode::Brief } else { buadive_core::VoiceFeedbackMode::Silent };
@@ -374,5 +446,26 @@ impl CompanionState {
             let msg = last_err.unwrap_or_else(|| "No model fits this computer's memory.".into());
             handle.update(move |s, _| s.models_note(false, format!("Couldn't start the download: {msg}")));
         });
+    }
+}
+
+/// Open a text file in Notepad, or a folder in Explorer.
+fn open_with_system(path: &str, text_file: bool) {
+    #[cfg(windows)]
+    {
+        let prog = if text_file { "notepad.exe" } else { "explorer.exe" };
+        let _ = std::process::Command::new(prog).arg(path).spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut c = std::process::Command::new("open");
+        if text_file {
+            c.arg("-t");
+        }
+        let _ = c.arg(path).spawn();
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = (path, text_file);
     }
 }

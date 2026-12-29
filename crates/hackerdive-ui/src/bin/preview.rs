@@ -52,6 +52,17 @@ impl ModelsHost for Demo {
     fn voice_delete(&mut self, _: usize) {}
     fn talk_back(&self) -> bool { true }
     fn set_talk_back(&mut self, _: bool) {}
+    fn skills(&self) -> Vec<hackerdive_ui::SkillRow> {
+        vec![
+            hackerdive_ui::SkillRow { name: "Blender".into(), keywords: "blender, 3d model, render, mesh".into(), source: "learned with Gemini on 2026-12-29".into(), words: 362, path: "a".into() },
+            hackerdive_ui::SkillRow { name: "YouTube Studio".into(), keywords: "youtube studio, channel, upload".into(), source: String::new(), words: 140, path: "b".into() },
+        ]
+    }
+    fn skill_learn(&mut self) {}
+    fn skill_new(&mut self) {}
+    fn skill_edit(&mut self, _: String) {}
+    fn skill_delete(&mut self, _: String) {}
+    fn skills_folder(&mut self) {}
 }
 
 const GB: u64 = 1 << 30;

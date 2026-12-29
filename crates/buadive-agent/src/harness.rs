@@ -288,6 +288,45 @@ impl AgentHarness {
         self.run_with_events(initial, cfg, pinned_hwnd, None, &mut events).await
     }
 
+    /// Show the confirm dialog and wait for the user. If confirmations are switched off the
+    /// dialog answers at once, so give them a minute instead of rushing past a sign-in.
+    async fn ask_user(&self, action: &str, target: &str, detail: &str) -> bool {
+        let Some(h) = self.confirm_handler.clone() else { return true };
+        let (a, t, d) = (action.to_string(), target.to_string(), detail.to_string());
+        let asked = Instant::now();
+        let yes = tokio::task::spawn_blocking(move || h(&a, &t, &d)).await.unwrap_or(false);
+        if yes && asked.elapsed() < Duration::from_millis(1500) && action.contains("sign in") {
+            for left in (1..=60).rev() {
+                if self.hub.is_cancelled() {
+                    return false;
+                }
+                self.live_status.write().thinking_text = format!("Waiting {left}s for you to sign in");
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+            self.live_status.write().thinking_text.clear();
+        }
+        yes
+    }
+
+    /// Learn apps the goal names that have no skill yet, when a cloud helper can look them up.
+    /// Runs once per app: the saved skill is used from then on.
+    async fn learn_missing_skills(&self, goal: &str, cfg: &AppConfig) {
+        let has_cloud = !cfg.provider.is_local() || cfg.local.fallback.iter().any(|p| !p.is_local());
+        if !has_cloud {
+            return;
+        }
+        let missing = hackerdive_local::skills::unknown_tools(goal, &hackerdive_local::skills::list());
+        for tool in missing {
+            {
+                let mut st = self.live_status.write();
+                st.goal = goal.to_string();
+                st.thinking_text = format!("Learning {tool} from its docs…");
+            }
+            let _ = crate::chain::learn_skill(&self.providers, cfg, tool).await;
+        }
+        self.live_status.write().thinking_text.clear();
+    }
+
     /// Split a big goal into steps and run each as its own task. Returns None when no useful
     /// plan came back, so the goal runs as one task instead.
     async fn run_chain(
@@ -329,7 +368,31 @@ impl AgentHarness {
             }
             let text = crate::chain::step_goal(&goal, &steps, i);
             let ev = SteerEvent::text_final(&text, text.split_whitespace().count());
-            let out = self.run_with_events(ev, cfg.clone(), None, None, steer_rx).await?;
+            let mut out = self.run_with_events(ev, cfg.clone(), None, None, steer_rx).await?;
+            let low = steps[i].to_lowercase();
+            // Sign-ins stay with the user: pause until they've signed in themselves.
+            if low.contains("sign in") || low.contains("log in") || low.contains("login") {
+                let msg = format!("Sign in yourself in the window that's open, then press Allow to carry on. Deny stops here.\nStep: {}", steps[i]);
+                self.live_status.write().publish_reply("Waiting for you to sign in.");
+                if !self.ask_user("Your turn: sign in", &steps[i], &msg).await {
+                    out.success = false;
+                    out.summary = "You stopped at the sign-in step.".into();
+                } else {
+                    out.success = true;
+                }
+            }
+            // Public posts, uploads and payments wait for a yes, then one short task finishes them.
+            if out.success && (low.contains("confirm") || low.contains("publish") || low.contains("upload") || low.contains("post ")) {
+                let msg = format!("Ready: {}\nAllow to publish or send it now. Deny leaves it unsent and stops here.", steps[i]);
+                if self.ask_user("Publish this?", &steps[i], &msg).await {
+                    let text = format!("Finish this now that the user said yes: {}. Press the final Publish, Post, Upload or Send button only.", steps[i]);
+                    let ev = SteerEvent::text_final(&text, text.split_whitespace().count());
+                    out = self.run_with_events(ev, cfg.clone(), None, None, steer_rx).await?;
+                } else {
+                    out.success = false;
+                    out.summary = "Left unpublished, as you chose.".into();
+                }
+            }
             let ok = out.success;
             let summary = out.summary.clone();
             last = Some(out);
@@ -365,6 +428,9 @@ impl AgentHarness {
     ) -> Result<AgentRunOutcome> {
         let started = Instant::now();
         input.text = input.text.trim().to_string();
+        if input.is_final && resume.is_none() && !crate::chain::in_chain() {
+            self.learn_missing_skills(&input.text, &cfg).await;
+        }
         if input.is_final && resume.is_none() && pinned_hwnd.is_none() && !crate::chain::in_chain()
             && crate::chain::is_big_goal(&input.text)
         {
@@ -2043,7 +2109,8 @@ impl AgentHarness {
                 } else if paint_plan {
                     crate::prompt::PAINT_PLAN.to_string()
                 } else {
-                    let base = model_profile.build_system_prompt(system_prompt());
+                    let base = model_profile.build_system_prompt(system_prompt())
+                        + &hackerdive_local::skills::for_goal(&input.text);
                     if cfg.shows_answers_on_screen() { base + crate::prompt::ON_SCREEN_ANSWERS } else { base }
                 },
                 prompt: turn_prompt,

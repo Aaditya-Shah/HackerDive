@@ -14,6 +14,7 @@ pub mod gguf_name;
 pub mod hardware;
 pub mod hf;
 pub mod library;
+pub mod skills;
 
 use anyhow::{anyhow, Result};
 use engine::{Endpoint, Engine, EngineSettings};

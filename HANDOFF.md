@@ -45,3 +45,8 @@ Stage 1 adds a built-in AI engine so the agent works with no account or API key.
 ## 3.3.0: chained goals
 - `chain.rs`: a big goal ("set up my YouTube fully", or several jobs joined with "then") is split into 3–8 steps by a helper, the chosen cloud provider, or the built-in engine (JSON schema). Each step runs as its own task with the whole goal as context; the notch shows "Step 2 of 5: …"; talk back speaks each result. The chain stops at the first failed step and says which.
 - The planner is told to write sign-ins as "ask the user to sign in" and public posts or payments as "prepare and ask the user to confirm".
+
+## 3.4.0: skills and sign-in pauses
+- Skills (`hackerdive-local/src/skills.rs`): Markdown files in %LOCALAPPDATA%\HackerDive\skills with name/keywords/source front matter. A skill whose keyword appears in the goal is added to the system prompt (max 2,800 chars). Skills card on the Models page: Learn from docs (cloud helper writes it), Write my own (opens Notepad), Edit, Delete, Open folder.
+- Auto-learn: when a goal names a known app (Blender, AutoCAD, FreeCAD, Photoshop, YouTube Studio, Google Flow…) with no skill and a cloud helper is set, Hacker Dive learns it first (`buadive_agent::learn_skill`).
+- Chains pause at sign-in steps (confirm dialog: user signs in, presses Allow) and at publish/upload/confirm steps (Allow runs one short "press the final button" task; Deny stops). Passwords are never typed by the agent; upstream's protected-field block stays. Browser autofill still works in the user's own browser.
