@@ -71,7 +71,6 @@ pub struct LiveStatus {
 
 impl LiveStatus {
     fn publish_reply(&mut self, text: &str) {
-        crate::talk::say(text);
         self.output_text = text.to_owned();
         self.output_clock = chrono::Local::now().format("%H:%M:%S").to_string();
         self.output_updated_at = Some(Instant::now());
@@ -431,6 +430,7 @@ impl AgentHarness {
                     msg.push_str(&format!("\nFinished before that: {}.", done.join("; ")));
                 }
                 self.live_status.write().publish_reply(&msg);
+                crate::talk::say_result(false, &format!("I stopped at step {}: {}", i + 1, steps[i]));
                 if let Some(o) = last.as_mut() {
                     o.summary = msg;
                 }
@@ -441,12 +441,16 @@ impl AgentHarness {
         for (_, h) in side.iter() {
             h.abort();
         }
+        if done.len() == steps.len() {
+            crate::chain::remember_run(&goal, &steps);
+        }
         let msg = if done.len() == steps.len() {
             format!("All {} steps done:\n{plan_text}", steps.len())
         } else {
             format!("Stopped after {} of {} steps.", done.len(), steps.len())
         };
         self.live_status.write().publish_reply(&msg);
+        crate::talk::say_result(done.len() == steps.len(), if done.len() == steps.len() { "All steps are done." } else { "I stopped before the end." });
         if let Some(o) = last.as_mut() {
             o.summary = msg;
             o.success = done.len() == steps.len();
@@ -3822,6 +3826,9 @@ impl AgentHarness {
             st.activity = Activity::Idle;
             if !final_success { st.action_flash = None; }
             st.publish_reply(&final_summary);
+            if !crate::chain::in_chain() {
+                crate::talk::say_result(final_success, &final_summary);
+            }
             let stopped = matches!(final_summary.as_str(), "Cancelled by user." | "Stopped by user.");
             st.output_quiet = stopped || (final_success && final_quiet && !mentions_problem(&final_summary));
             st.status_text = if final_success {

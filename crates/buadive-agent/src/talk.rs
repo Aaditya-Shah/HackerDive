@@ -24,6 +24,47 @@ fn short(text: &str) -> String {
     out.trim().to_string()
 }
 
+/// True when a line is app plumbing rather than something a person wants read aloud.
+fn technical(line: &str) -> bool {
+    let low = line.to_lowercase();
+    const WORDS: &[&str] = &[
+        "http", "://", "error", "offline", "internet", "network", "provider", "engine", "model", "token",
+        "timeout", "timed out", "retry", "status", "json", "uia", "hwnd", "trace", "{", "}", "429", "500", "api",
+    ];
+    if WORDS.iter().any(|w| low.contains(w)) {
+        return true;
+    }
+    // Timings like "1234ms", "0.8 s", "(450 ms)".
+    let b = low.as_bytes();
+    for i in 0..b.len() {
+        if b[i].is_ascii_digit() {
+            let rest = low[i..].trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == ' ');
+            if rest.starts_with("ms") || rest.starts_with("sec") {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Speak the end of a task: the plain result when it worked, a short plain line when it didn't.
+pub fn say_result(success: bool, summary: &str) {
+    if !ON.load(Ordering::Relaxed) {
+        return;
+    }
+    let kept: Vec<&str> = summary.lines().map(str::trim).filter(|l| !l.is_empty() && !technical(l)).collect();
+    let text = kept.join(" ");
+    let line = short(&text);
+    let line = if line.split_whitespace().count() >= 2 {
+        line
+    } else if success {
+        "Done.".to_string()
+    } else {
+        "I couldn't finish that. The details are on screen.".to_string()
+    };
+    speak(line);
+}
+
 pub fn say(text: &str) {
     if !ON.load(Ordering::Relaxed) {
         return;
@@ -70,5 +111,12 @@ mod tests {
     fn keeps_it_short() {
         let s = super::short("**Done.** I drew a cat in Paint. It has whiskers. ".repeat(20).as_str());
         assert!(s.len() <= 240 && s.starts_with("Done."));
+    }
+
+    #[test]
+    fn drops_plumbing() {
+        assert!(super::technical("Done (1234ms): opened Paint"));
+        assert!(super::technical("Internet looks slow, retrying"));
+        assert!(!super::technical("I drew a cat in Paint."));
     }
 }

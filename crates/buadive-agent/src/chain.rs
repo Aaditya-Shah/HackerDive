@@ -276,6 +276,35 @@ pub async fn text_step(base: ProviderEngine, cfg: AppConfig, goal: String, step:
     v.pointer("/choices/0/message/content").and_then(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
+/// Keep a chain that worked as a skill, so the same kind of goal reuses its steps next time.
+pub fn remember_run(goal: &str, steps: &[String]) {
+    const STOP: &[&str] = &[
+        "make", "with", "that", "this", "then", "from", "into", "have", "please", "fully", "setup", "your", "mine",
+        "about", "also", "just", "some", "them", "there", "what", "when", "will", "want", "need", "could", "would",
+    ];
+    let words: Vec<String> = goal
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.len() >= 4 && !STOP.contains(w))
+        .map(str::to_string)
+        .collect();
+    if words.is_empty() {
+        return;
+    }
+    // Two-word phrases match far less by accident than single words.
+    let mut keywords: Vec<String> = words.windows(2).map(|w| format!("{} {}", w[0], w[1])).take(4).collect();
+    if keywords.is_empty() {
+        keywords.push(words[0].clone());
+    }
+    let name: String = goal.split_whitespace().take(7).collect::<Vec<_>>().join(" ");
+    let mut body = format!("These steps worked before for: \"{goal}\"\n");
+    for (i, s) in steps.iter().enumerate() {
+        body.push_str(&format!("{}. {s}\n", i + 1));
+    }
+    let source = format!("saved from a run that worked on {}", chrono::Local::now().format("%Y-%m-%d"));
+    let _ = hackerdive_local::skills::save(&name, &keywords, &source, &body);
+}
+
 /// What one step's task is told: the step, plus the whole goal for context.
 pub fn step_goal(goal: &str, steps: &[String], i: usize, notes: &str) -> String {
     let mut g = format!("Step {} of {}: {}\n(Part of the bigger goal: \"{}\". Do only this step, then say done.)", i + 1, steps.len(), steps[i], goal);
