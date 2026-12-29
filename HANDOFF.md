@@ -41,3 +41,7 @@ Stage 1 adds a built-in AI engine so the agent works with no account or API key.
 - Voice card on the Models page: use, download, delete each speech model. Talk back (`talk.rs`) speaks the result with Windows' System.Speech voice when voice feedback isn't Silent.
 - Not tested on a real Windows PC yet (Wine broken here). Blender/AutoCAD/CAD depend on helpers; 2B models can't do them alone.
 - Next: chained goals ("set up my YouTube fully") with each step shown live, confirm before public posts or spending.
+
+## 3.3.0: chained goals
+- `chain.rs`: a big goal ("set up my YouTube fully", or several jobs joined with "then") is split into 3–8 steps by a helper, the chosen cloud provider, or the built-in engine (JSON schema). Each step runs as its own task with the whole goal as context; the notch shows "Step 2 of 5: …"; talk back speaks each result. The chain stops at the first failed step and says which.
+- The planner is told to write sign-ins as "ask the user to sign in" and public posts or payments as "prepare and ask the user to confirm".

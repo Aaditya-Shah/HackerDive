@@ -288,12 +288,90 @@ impl AgentHarness {
         self.run_with_events(initial, cfg, pinned_hwnd, None, &mut events).await
     }
 
+    /// Split a big goal into steps and run each as its own task. Returns None when no useful
+    /// plan came back, so the goal runs as one task instead.
+    async fn run_chain(
+        &self, input: SteerEvent, cfg: AppConfig,
+        steer_rx: &mut tokio::sync::broadcast::Receiver<SteerEvent>,
+    ) -> Result<Option<AgentRunOutcome>> {
+        let goal = input.text.clone();
+        let helpers: Vec<buadive_core::ProviderKind> = if cfg.provider.is_local() {
+            cfg.local.fallback.iter().filter(|p| !p.is_local()).cloned().collect()
+        } else {
+            Vec::new()
+        };
+        {
+            let mut st = self.live_status.write();
+            st.goal = goal.clone();
+            st.activity = Activity::Reading;
+            st.thinking_text = "Planning the steps…".into();
+        }
+        let steps = crate::chain::plan(&self.providers, &cfg, &helpers, &goal).await;
+        self.live_status.write().thinking_text.clear();
+        if steps.len() < 2 {
+            return Ok(None);
+        }
+        struct ChainFlag;
+        impl Drop for ChainFlag {
+            fn drop(&mut self) {
+                crate::chain::IN_CHAIN.store(false, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        crate::chain::IN_CHAIN.store(true, std::sync::atomic::Ordering::Relaxed);
+        let _flag = ChainFlag;
+        let plan_text = steps.iter().enumerate().map(|(i, s)| format!("{}. {s}", i + 1)).collect::<Vec<_>>().join("\n");
+        self.live_status.write().publish_reply(&format!("Plan, {} steps:\n{plan_text}", steps.len()));
+        let mut done: Vec<String> = Vec::new();
+        let mut last: Option<AgentRunOutcome> = None;
+        for i in 0..steps.len() {
+            if self.hub.is_cancelled() {
+                break;
+            }
+            let text = crate::chain::step_goal(&goal, &steps, i);
+            let ev = SteerEvent::text_final(&text, text.split_whitespace().count());
+            let out = self.run_with_events(ev, cfg.clone(), None, None, steer_rx).await?;
+            let ok = out.success;
+            let summary = out.summary.clone();
+            last = Some(out);
+            if !ok {
+                let mut msg = format!("Stopped at step {} of {}: {}\n{}", i + 1, steps.len(), steps[i], summary);
+                if !done.is_empty() {
+                    msg.push_str(&format!("\nFinished before that: {}.", done.join("; ")));
+                }
+                self.live_status.write().publish_reply(&msg);
+                if let Some(o) = last.as_mut() {
+                    o.summary = msg;
+                }
+                return Ok(last);
+            }
+            done.push(steps[i].clone());
+        }
+        let msg = if done.len() == steps.len() {
+            format!("All {} steps done:\n{plan_text}", steps.len())
+        } else {
+            format!("Stopped after {} of {} steps.", done.len(), steps.len())
+        };
+        self.live_status.write().publish_reply(&msg);
+        if let Some(o) = last.as_mut() {
+            o.summary = msg;
+            o.success = done.len() == steps.len();
+        }
+        Ok(last)
+    }
+
     pub async fn run_with_events(
         &self, mut input: SteerEvent, cfg: AppConfig, pinned_hwnd: Option<isize>,
         resume: Option<&AgentRunOutcome>, steer_rx: &mut tokio::sync::broadcast::Receiver<SteerEvent>,
     ) -> Result<AgentRunOutcome> {
         let started = Instant::now();
         input.text = input.text.trim().to_string();
+        if input.is_final && resume.is_none() && pinned_hwnd.is_none() && !crate::chain::in_chain()
+            && crate::chain::is_big_goal(&input.text)
+        {
+            if let Some(out) = Box::pin(self.run_chain(input.clone(), cfg.clone(), steer_rx)).await? {
+                return Ok(out);
+            }
+        }
         {
             let mut status = self.live_status.write();
             anyhow::ensure!(!status.running, "Another task is already active");
