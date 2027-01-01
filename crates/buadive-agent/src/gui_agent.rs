@@ -234,6 +234,7 @@ pub async fn run(
     }
     let http = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(600)).build().unwrap_or_default();
     let mut history: Vec<String> = Vec::new();
+    let watch = cfg.local.live_watch.then(|| crate::live::LiveWatch::start(5));
     for step in 0..MAX_STEPS {
         if hub.is_cancelled() {
             return (false, "Cancelled by user.".into());
@@ -291,7 +292,13 @@ pub async fn run(
         let (tool, args) = match &act {
             Act::Done(s) => return (true, s.clone()),
             Act::Wait => {
-                tokio::time::sleep(Duration::from_secs(2)).await;
+                match watch.as_ref() {
+                    // Wait until the screen stops changing rather than a fixed pause.
+                    Some(w) => {
+                        w.wait_still(Duration::from_millis(500), Duration::from_secs(6)).await;
+                    }
+                    None => tokio::time::sleep(Duration::from_secs(2)).await,
+                }
                 continue;
             }
             Act::Click { x, y, double, right } => {
@@ -313,10 +320,17 @@ pub async fn run(
             }
         };
         live.write().begin_tool(tool, &args);
+        let acted = std::time::Instant::now();
         if let Err(e) = exec.execute_observed(tool, &args, None, cfg, false, Some(hub.clone())).await {
             history.push(format!("(that failed: {e})"));
         }
-        tokio::time::sleep(Duration::from_millis(600)).await;
+        match watch.as_ref() {
+            Some(w) => {
+                w.wait_still(Duration::from_millis(300), Duration::from_millis(2500)).await;
+                history.push(format!("(after it, {})", w.summary_since(acted)));
+            }
+            None => tokio::time::sleep(Duration::from_millis(600)).await,
+        }
     }
     (false, format!("Stopped after {MAX_STEPS} steps without finishing. Try a bigger model or a helper provider."))
 }

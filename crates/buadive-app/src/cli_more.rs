@@ -46,7 +46,7 @@ pub enum TrainCmd {
 pub enum SettingsCmd {
     /// Show the settings an agent can read and change
     Show,
-    /// Change one: thinking on|off, talk_back on|off, helpers gemini,codex, helper_timeout_secs 60, provider local, model <key>
+    /// Change one: thinking on|off, live_watch on|off, talk_back on|off, helpers gemini,codex, helper_timeout_secs 60, provider local, model <key>
     Set { key: String, value: String },
 }
 

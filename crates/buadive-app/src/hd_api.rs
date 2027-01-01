@@ -237,10 +237,11 @@ fn shell_words(s: &str) -> Vec<String> {
 pub fn settings_show() -> String {
     let c = cfg();
     format!(
-        "provider: {}\nmodel: {}\nthinking: {}\nhelpers: {}\nhelper_timeout_secs: {}\ntalk_back: {}\nrun_without_model: {}\nconfirm_dialogs: {}",
+        "provider: {}\nmodel: {}\nthinking: {}\nlive_watch: {}\nhelpers: {}\nhelper_timeout_secs: {}\ntalk_back: {}\nrun_without_model: {}\nconfirm_dialogs: {}",
         c.provider.id(),
         c.model,
         if c.local.no_thinking { "off" } else { "on" },
+        if c.local.live_watch { "on" } else { "off" },
         c.local.fallback.iter().map(|p| p.id()).collect::<Vec<_>>().join(","),
         if c.local.fallback_timeout_secs == 0 { 60 } else { c.local.fallback_timeout_secs },
         if c.voice.feedback_mode == buadive_core::VoiceFeedbackMode::Silent { "off" } else { "on" },
@@ -267,6 +268,7 @@ pub fn settings_set(key: &str, value: &str) -> Result<String> {
             c.voice.feedback_mode = if on_off(value)? { buadive_core::VoiceFeedbackMode::Brief } else { buadive_core::VoiceFeedbackMode::Silent }
         }
         "run_without_model" => c.local.no_model = on_off(value)?,
+        "live_watch" => c.local.live_watch = on_off(value)?,
         "helpers" => {
             let mut list = Vec::new();
             for id in value.split(',').map(str::trim).filter(|s| !s.is_empty()) {
@@ -280,7 +282,7 @@ pub fn settings_set(key: &str, value: &str) -> Result<String> {
         "provider" => c.provider = ProviderKind::from_id(value).ok_or_else(|| anyhow!("Unknown provider {value}"))?,
         "model" => c.model = value.trim().to_string(),
         "confirm_dialogs" => anyhow::bail!("Confirm dialogs can only be changed in the app by the person at the PC."),
-        other => anyhow::bail!("Unknown setting {other}. Settings: thinking, talk_back, run_without_model, helpers, helper_timeout_secs, provider, model"),
+        other => anyhow::bail!("Unknown setting {other}. Settings: thinking, live_watch, talk_back, run_without_model, helpers, helper_timeout_secs, provider, model"),
     }
     c.save()?;
     Ok(format!("{key} = {value}"))

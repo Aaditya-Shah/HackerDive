@@ -773,6 +773,9 @@ impl AgentHarness {
             .map(|p| p.pending_tasks.clone()).unwrap_or_default();
         let mut transition: Option<Change> = None;
         let mut round = 0usize;
+        // Watch the active window while this task runs (dropped, and stopped, when it ends).
+        let live = (cfg.local.live_watch && pinned_hwnd.is_none()).then(|| crate::live::LiveWatch::start(5));
+        let mut live_mark = Instant::now();
         let mut offline_attempts = 0u8;
         let readiness_ttl = Duration::from_secs(cfg.readiness_ttl_secs.max(15));
         let mut model_ready = providers.is_ready_cached(
@@ -1834,6 +1837,18 @@ impl AgentHarness {
             //   directly into this turn when the app is sparse-UIA (<= 8 interactive nodes, e.g.
             //   Blender/Paint/games), a browser/native visual canvas (Excalidraw, Figma, Miro,
             //   Tldraw, Canva), or a Turn-1 spatial drawing/annotation request.
+            // Live watching: let the screen finish changing before looking, then tell the model
+            // what moved since its last step.
+            let mut live_line = String::new();
+            if let Some(w) = live.as_ref() {
+                if round > 1 {
+                    self.live_status.write().thinking_text = "Watching the screen settle".into();
+                    w.wait_still(Duration::from_millis(300), Duration::from_millis(2500)).await;
+                    self.live_status.write().thinking_text.clear();
+                    live_line = w.summary_since(live_mark);
+                }
+                live_mark = Instant::now();
+            }
             let mut auto_shot_note = String::new();
             let mut paper = None;
             if pending_images.is_empty()
@@ -1956,6 +1971,9 @@ impl AgentHarness {
                 turn_prompt.push_str(&format!("GOAL: {}\n", input.text));
                 if !last_action_report.is_empty() {
                     turn_prompt.push_str(&format!("LAST RESULT:\n{}\n", last_action_report));
+                }
+                if !live_line.is_empty() {
+                    turn_prompt.push_str(&format!("LIVE SCREEN: {live_line}\n"));
                 }
             }
             if pinned_hwnd.is_none() && (round == 1 || needs_session) {

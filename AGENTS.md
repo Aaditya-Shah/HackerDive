@@ -35,7 +35,7 @@ token; send `Authorization: Bearer <token>` (also saved in `%APPDATA%\HackerDive
 | `hd_models_download {reference}` / `hd_models_use {key}` / `hd_models_delete {key}` | Manage models |
 | `hd_skills_list` / `hd_skill_show {name}` / `hd_skill_add {name, keywords, body}` / `hd_skill_learn {topic}` / `hd_skill_delete {name}` | Skills (how-tos for apps) |
 | `hd_train_status` / `hd_train_add {goal, steps}` / `hd_train_command {name}` | Training examples and the training command |
-| `hd_settings_get` / `hd_settings_set {key, value}` | thinking, talk_back, run_without_model, helpers, helper_timeout_secs, provider, model |
+| `hd_settings_get` / `hd_settings_set {key, value}` | thinking, live_watch, talk_back, run_without_model, helpers, helper_timeout_secs, provider, model |
 | `desktop_observe` / `desktop_act` / `desktop_status` / `desktop_stop` | Low-level: read the active window, do one action |
 
 ## Command line

@@ -363,6 +363,18 @@ fn active_card<S: ModelsHost>(s: &S, hv: &HubView, k: &Kit) -> El {
         },
         k,
     ));
+    content = content.child(toggle(
+        "Live screen watching",
+        "Watches the active window several times a second while a task runs, so each step waits for the screen to finish changing and knows what moved. Frames stay in memory and are never saved.",
+        s.local().live_watch,
+        "hd-live-watch",
+        |s: &mut S| {
+            let v = !s.local().live_watch;
+            s.local_mut().live_watch = v;
+            s.save_local();
+        },
+        k,
+    ));
     let no_model_on = s.local().no_model;
     content = content.child(toggle(
         "Run without a model",

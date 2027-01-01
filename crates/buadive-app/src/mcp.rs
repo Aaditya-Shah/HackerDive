@@ -73,7 +73,7 @@ pub fn mcp_tool_catalog() -> Value {
         {"name": "hd_train_add", "description": "Add a training example: a goal and the steps that did it.", "inputSchema": {"type": "object", "required": ["goal", "steps"], "properties": {"goal": {"type": "string"}, "steps": {"type": "array", "items": {"type": "string"}}}}},
         {"name": "hd_train_command", "description": "The exact terminal command that fine-tunes the user's model on this PC (Python with PyTorch).", "inputSchema": {"type": "object", "properties": {"name": {"type": "string", "default": "MyDive"}}}},
         {"name": "hd_settings_get", "description": "Current settings: provider, model, thinking, helpers, helper timeout, talk back.", "inputSchema": {"type": "object", "properties": {}}},
-        {"name": "hd_settings_set", "description": "Change one setting: thinking on|off, talk_back on|off, run_without_model on|off, helpers 'gemini,codex', helper_timeout_secs 60, provider <id>, model <key>. Confirm dialogs can't be changed from here.", "inputSchema": {"type": "object", "required": ["key", "value"], "properties": {"key": {"type": "string"}, "value": {"type": "string"}}}},
+        {"name": "hd_settings_set", "description": "Change one setting: thinking on|off, live_watch on|off, talk_back on|off, run_without_model on|off, helpers 'gemini,codex', helper_timeout_secs 60, provider <id>, model <key>. Confirm dialogs can't be changed from here.", "inputSchema": {"type": "object", "required": ["key", "value"], "properties": {"key": {"type": "string"}, "value": {"type": "string"}}}},
         {
             "name": "desktop_stop",
             "description": "Immediately cancel active automation and release all held synthetic mouse/keyboard inputs.",

@@ -574,11 +574,14 @@ pub struct LocalConfig {
     /// Thinking off: no reasoning tokens, no planning pass, no skill lookups. Fastest replies.
     #[serde(default)]
     pub no_thinking: bool,
+    /// Watch the active window live while a task runs, so steps wait for the screen to settle.
+    #[serde(default = "default_true")]
+    pub live_watch: bool,
 }
 
 impl Default for LocalConfig {
     fn default() -> Self {
-        Self { hf_token: String::new(), gpu_off: false, context: 0, threads: 0, strict_json: true, show_too_big: false, no_model: false, fallback: Vec::new(), fallback_timeout_secs: 0, no_thinking: false }
+        Self { hf_token: String::new(), gpu_off: false, context: 0, threads: 0, strict_json: true, show_too_big: false, no_model: false, fallback: Vec::new(), fallback_timeout_secs: 0, no_thinking: false, live_watch: true }
     }
 }
 

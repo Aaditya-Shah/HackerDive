@@ -67,3 +67,10 @@ Stage 1 adds a built-in AI engine so the agent works with no account or API key.
 - HTTP transport: loopback only, random bearer token (or HD_MCP_TOKEN), saved to %APPDATA%\HackerDive\mcp-token.txt.
 - `connect opencode` now writes ~/.config/opencode/opencode.json `mcp.hackerdive` (local command). AGENTS.md documents everything.
 - CLI `run` now has the confirm handler too.
+
+## 3.8.0: live screen watching
+- `buadive-agent/src/live.rs`: a thread captures the active window at 5 fps (P144 raw BGRA, ~10-25 ms), reduces it to a 48x27 brightness grid and diffs it; changes under 0.4% (cursor, clock) are ignored. Frames stay in memory only.
+- Harness: from step 2 on, waits until the window has been still for 300 ms (max 2.5 s) before looking, and adds a "LIVE SCREEN:" line (how many changes, where, how long still) to the prompt.
+- Screen agents (`gui_agent.rs`): wait-until-still replaces the fixed 0.6 s / 2 s pauses; history notes what moved after each action.
+- Switch: Models > Active model > Live screen watching (`LocalConfig.live_watch`, default on); CLI/MCP setting `live_watch`.
+- Tests for the grid/diff/summary logic pass on Linux; capture itself only runs on Windows/macOS.
